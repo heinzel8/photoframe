@@ -42,6 +42,37 @@ def resized(name, w, h):
     return out
 
 
+_meta = {}
+
+
+def meta(name):
+    """Date taken, size and camera for one photo (cached by mtime)."""
+    src = os.path.join(PHOTOS, name)
+    st = os.stat(src)
+    hit = _meta.get(name)
+    if hit and hit[0] == st.st_mtime:
+        return hit[1]
+    info = {"name": name, "bytes": st.st_size, "date": None, "camera": None,
+            "width": None, "height": None}
+    try:
+        with Image.open(src) as im:
+            info["width"], info["height"] = ImageOps.exif_transpose(im).size
+            ex = im.getexif()
+            sub = ex.get_ifd(0x8769)
+            d = sub.get(36867) or ex.get(306)  # DateTimeOriginal, DateTime
+            if d:
+                info["date"] = str(d).strip()
+            cam = " ".join(str(ex.get(t, "")).strip() for t in (271, 272)).strip()
+            info["camera"] = cam or None
+    except Exception:
+        pass
+    if not info["date"]:
+        import time
+        info["date"] = time.strftime("%Y:%m:%d %H:%M:%S", time.localtime(st.st_mtime))
+    _meta[name] = (st.st_mtime, info)
+    return info
+
+
 class Handler(BaseHTTPRequestHandler):
     def send(self, code, body, ctype, cache=False):
         self.send_response(code)
@@ -62,6 +93,11 @@ class Handler(BaseHTTPRequestHandler):
             if q.get("shuffle", ["1"])[0] == "1":
                 random.shuffle(files)
             return self.send(200, json.dumps(files).encode(), "application/json")
+        if u.path.startswith("/api/meta/"):
+            name = unquote(u.path[10:])
+            if name not in list_photos():
+                return self.send(404, b"not found", "text/plain")
+            return self.send(200, json.dumps(meta(name)).encode(), "application/json")
         if u.path.startswith("/img/"):
             name = unquote(u.path[5:])
             if name not in list_photos():

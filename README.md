@@ -68,13 +68,21 @@ The container runs as `99:100` (Unraid `nobody:users`).
 
 ## Unraid
 
-1. Copy the repo to `/mnt/user/appdata/photoframe/src` and build:
-   `docker build -t photoframe /mnt/user/appdata/photoframe/src`
-2. Copy `unraid/my-photoframe.xml` to `/boot/config/plugins/dockerMan/templates-user/`.
-3. Docker tab > Add Container > Template `photoframe` > Apply.
-   The container is then managed by Unraid (edit, WebUI, start/stop, autostart).
-4. After code changes: copy and build again (step 1), then Docker tab > photoframe > Edit > Apply
-   (or `docker rm -f photoframe` and Apply the template again).
+1. Copy `unraid/my-photoframe.xml` to `/boot/config/plugins/dockerMan/templates-user/`.
+2. Docker tab > Add Container > Template `photoframe` > Apply.
+   Image: `ghcr.io/heinzel8/photoframe:latest`. The container is managed by Unraid.
+3. Automatic updates: plugin "Auto Update Applications" (Community Applications),
+   Settings > Auto Update Applications > Docker: enable for `photoframe`.
+
+## Release
+
+```sh
+git tag v1.2.3 && git push origin v1.2.3
+```
+
+GitHub Actions (`.github/workflows/docker.yml`) builds the image and pushes
+`ghcr.io/heinzel8/photoframe:1.2.3` and `:latest`. Unraid shows "update ready" and the
+auto-update plugin installs it on its next run.
 
 ## Other files
 

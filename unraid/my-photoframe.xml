@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <Container version="2">
   <Name>photoframe</Name>
-  <Repository>photoframe</Repository>
+  <Repository>ghcr.io/heinzel8/photoframe:latest</Repository>
   <Registry/>
   <Network>bridge</Network>
   <MyIP/>
@@ -19,7 +19,7 @@
   <CPUset/>
   <DonateText/>
   <DonateLink/>
-  <Requires>Build the local image first: docker build -t photoframe /mnt/user/appdata/photoframe/src</Requires>
+  <Requires/>
   <Config Name="Web UI port" Target="8080" Default="8090" Mode="tcp" Description="HTTP port" Type="Port" Display="always" Required="true" Mask="false">8090</Config>
   <Config Name="Photos" Target="/photos" Default="/mnt/user/photos/photoframe" Mode="ro" Description="Source photos (read-only)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/photos/photoframe</Config>
   <Config Name="Cache" Target="/cache" Default="/mnt/user/appdata/photoframe/cache" Mode="rw" Description="Resized photos, place names, map tiles, photo index" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/photoframe/cache</Config>

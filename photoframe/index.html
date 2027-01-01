@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo Frame</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;
+        opacity: 0; transition: opacity 1s; }
+  img.on { opacity: 1; }
+</style>
+</head>
+<body>
+<img id="a"><img id="b">
+<script>
+var INTERVAL = 15000;   // ms per photo
+var PRELOAD = 3;        // photos to preload ahead
+var RELIST = 3600000;   // refresh photo list every hour
+var dpr = window.devicePixelRatio || 1;
+var W = Math.floor(Math.max(screen.width, screen.height) * dpr);
+var H = Math.floor(Math.min(screen.width, screen.height) * dpr);
+if (window.innerHeight > window.innerWidth) { var t = W; W = H; H = t; }
+
+var list = [], pos = 0, cache = {}, front = document.getElementById('a'),
+    back = document.getElementById('b');
+
+function url(n) { return '/img/' + encodeURIComponent(n) + '?w=' + W + '&h=' + H; }
+
+function preload() {
+  for (var i = 1; i <= PRELOAD && list.length; i++) {
+    var n = list[(pos + i) % list.length];
+    if (!cache[n]) { cache[n] = new Image(); cache[n].src = url(n); }
+  }
+}
+
+function show() {
+  if (!list.length) return;
+  var n = list[pos % list.length];
+  back.onload = function () {
+    back.className = 'on'; front.className = '';
+    var t = front; front = back; back = t;
+    delete cache[n];
+    pos = (pos + 1) % list.length;
+    preload();
+  };
+  back.onerror = function () { pos = (pos + 1) % list.length; };
+  back.src = url(n);
+}
+
+function loadList() {
+  var x = new XMLHttpRequest();
+  x.open('GET', '/api/list');
+  x.onload = function () {
+    try { list = JSON.parse(x.responseText); pos = 0; cache = {}; preload(); } catch (e) {}
+  };
+  x.send();
+}
+
+document.body.addEventListener('click', function () {
+  var e = document.documentElement;
+  (e.requestFullscreen || e.webkitRequestFullscreen).call(e);
+});
+loadList();
+setTimeout(show, 1500);
+setInterval(show, INTERVAL);
+setInterval(loadList, RELIST);
+</script>
+</body>
+</html>

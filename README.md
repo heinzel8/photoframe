@@ -68,14 +68,13 @@ The container runs as `99:100` (Unraid `nobody:users`).
 
 ## Unraid
 
-1. Copy the repo to e.g. `/mnt/user/appdata/photoframe/src` and build:
+1. Copy the repo to `/mnt/user/appdata/photoframe/src` and build:
    `docker build -t photoframe /mnt/user/appdata/photoframe/src`
-2. Docker tab > Add Container:
-   - Repository: `photoframe`
-   - Port: container `8080` -> host `8080`
-   - Path: container `/photos` -> host share, access `Read Only`
-   - Path: container `/cache` -> `/mnt/user/appdata/photoframe/cache`
-3. Or use `docker-compose.yml` with the Compose Manager plugin.
+2. Copy `unraid/my-photoframe.xml` to `/boot/config/plugins/dockerMan/templates-user/`.
+3. Docker tab > Add Container > Template `photoframe` > Apply.
+   The container is then managed by Unraid (edit, WebUI, start/stop, autostart).
+4. After code changes: copy and build again (step 1), then Docker tab > photoframe > Edit > Apply
+   (or `docker rm -f photoframe` and Apply the template again).
 
 ## Other files
 

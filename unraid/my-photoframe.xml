@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>photoframe</Name>
+  <Repository>photoframe</Repository>
+  <Registry/>
+  <Network>bridge</Network>
+  <MyIP/>
+  <Shell>sh</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/heinzel8/photoframe</Support>
+  <Project>https://github.com/heinzel8/photoframe</Project>
+  <Overview>Photo frame server: resizes photos to the client screen and serves a touch slideshow page.</Overview>
+  <Category>MediaServer:Photos</Category>
+  <WebUI>http://[IP]:[PORT:8080]/</WebUI>
+  <TemplateURL/>
+  <Icon/>
+  <ExtraParams>--restart unless-stopped</ExtraParams>
+  <PostArgs/>
+  <CPUset/>
+  <DonateText/>
+  <DonateLink/>
+  <Requires>Build the local image first: docker build -t photoframe /mnt/user/appdata/photoframe/src</Requires>
+  <Config Name="Web UI port" Target="8080" Default="8090" Mode="tcp" Description="HTTP port" Type="Port" Display="always" Required="true" Mask="false">8090</Config>
+  <Config Name="Photos" Target="/photos" Default="/mnt/user/photos/photoframe" Mode="ro" Description="Source photos (read-only)" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/photos/photoframe</Config>
+  <Config Name="Cache" Target="/cache" Default="/mnt/user/appdata/photoframe/cache" Mode="rw" Description="Resized photos, place names, map tiles, photo index" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/photoframe/cache</Config>
+  <Config Name="Language" Target="PHOTOFRAME_LANG" Default="de" Mode="" Description="Language for place names" Type="Variable" Display="advanced" Required="false" Mask="false">de</Config>
+  <Config Name="Geo" Target="PHOTOFRAME_GEO" Default="1" Mode="" Description="1 = place names and map tiles from OpenStreetMap, 0 = off" Type="Variable" Display="advanced" Required="false" Mask="false">1</Config>
+  <Config Name="Recursive" Target="PHOTOFRAME_RECURSIVE" Default="1" Mode="" Description="1 = include subfolders" Type="Variable" Display="advanced" Required="false" Mask="false">1</Config>
+</Container>

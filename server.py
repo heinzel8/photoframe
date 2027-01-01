@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Minimal photo frame server: serves a slideshow page and resized images."""
-import json, os, random, threading
+import json, os, random, signal, sys, threading
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
 from PIL import Image, ImageOps
@@ -9,18 +9,30 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.expanduser(os.environ.get("PHOTOFRAME_DATA", "~/photoframe"))
 PHOTOS = os.environ.get("PHOTOFRAME_PHOTOS", os.path.join(DATA, "photos"))
 CACHE = os.environ.get("PHOTOFRAME_CACHE", os.path.join(DATA, "cache"))
-PORT = int(os.environ.get("PORT", "8080"))
+PORT = int(os.environ.get("PHOTOFRAME_PORT", os.environ.get("PORT", "8080")))
+RECURSIVE = os.environ.get("PHOTOFRAME_RECURSIVE", "1") == "1"
 EXTS = (".jpg", ".jpeg", ".png", ".webp")
 lock = threading.Lock()
 
 
 def list_photos():
-    return sorted(f for f in os.listdir(PHOTOS) if f.lower().endswith(EXTS))
+    """Photo paths relative to PHOTOS, optionally including subfolders."""
+    if not RECURSIVE:
+        return sorted(f for f in os.listdir(PHOTOS) if f.lower().endswith(EXTS))
+    out = []
+    for root, dirs, files in os.walk(PHOTOS):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        rel = os.path.relpath(root, PHOTOS)
+        for f in files:
+            if f.lower().endswith(EXTS) and not f.startswith("."):
+                out.append(f if rel == "." else os.path.join(rel, f))
+    return sorted(out)
 
 
 def resized(name, w, h):
     src = os.path.join(PHOTOS, name)
-    out = os.path.join(CACHE, f"{os.path.splitext(name)[0]}_{w}x{h}.jpg")
+    key = os.path.splitext(name)[0].replace(os.sep, "__")
+    out = os.path.join(CACHE, f"{key}_{w}x{h}.jpg")
     with lock:
         if not os.path.exists(out) or os.path.getmtime(out) < os.path.getmtime(src):
             with Image.open(src) as im:
@@ -51,7 +63,7 @@ class Handler(BaseHTTPRequestHandler):
                 random.shuffle(files)
             return self.send(200, json.dumps(files).encode(), "application/json")
         if u.path.startswith("/img/"):
-            name = os.path.basename(unquote(u.path[5:]))
+            name = unquote(u.path[5:])
             if name not in list_photos():
                 return self.send(404, b"not found", "text/plain")
             w = max(100, min(4000, int(q.get("w", ["1280"])[0])))
@@ -65,6 +77,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # clean stop as PID 1 in Docker
     os.makedirs(CACHE, exist_ok=True)
-    print(f"Serving on http://0.0.0.0:{PORT}", flush=True)
+    print(f"Photos: {PHOTOS}\nCache:  {CACHE}\nServing on http://0.0.0.0:{PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

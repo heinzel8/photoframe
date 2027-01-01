@@ -2,7 +2,47 @@
 
 Minimal photo frame: Python server that resizes photos to the client screen, plus a slideshow page for old Android tablets (Chrome 101 / Android 6).
 
-- `python3 server.py` serves on port 8080
-- Photos are read from `~/photoframe/photos`, resized copies go to `~/photoframe/cache`
-  (override with `PHOTOFRAME_DATA`, `PHOTOFRAME_PHOTOS`, `PHOTOFRAME_CACHE`)
-- `set-ap-pw.sh` sets the Wi-Fi password of the Shelly access point used by the tablet
+## Run locally
+
+```sh
+python3 server.py
+```
+
+Open `http://<host>:8080/`.
+
+## Configuration
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `PHOTOFRAME_DATA` | `~/photoframe` | Base folder for `photos/` and `cache/` |
+| `PHOTOFRAME_PHOTOS` | `$PHOTOFRAME_DATA/photos` | Source photos (read-only is fine) |
+| `PHOTOFRAME_CACHE` | `$PHOTOFRAME_DATA/cache` | Resized JPEGs (must be writable) |
+| `PHOTOFRAME_PORT` | `8080` | HTTP port |
+| `PHOTOFRAME_RECURSIVE` | `1` | Include subfolders (`0` = top level only) |
+
+## Docker
+
+```sh
+docker build -t photoframe .
+docker run -d --name photoframe -p 8080:8080 \
+  -v /path/to/photos:/photos:ro \
+  -v /path/to/cache:/cache \
+  photoframe
+```
+
+The container runs as `99:100` (Unraid `nobody:users`).
+
+## Unraid
+
+1. Copy the repo to e.g. `/mnt/user/appdata/photoframe/src` and build:
+   `docker build -t photoframe /mnt/user/appdata/photoframe/src`
+2. Docker tab > Add Container:
+   - Repository: `photoframe`
+   - Port: container `8080` -> host `8080`
+   - Path: container `/photos` -> host share, access `Read Only`
+   - Path: container `/cache` -> `/mnt/user/appdata/photoframe/cache`
+3. Or use `docker-compose.yml` with the Compose Manager plugin.
+
+## Other files
+
+- `set-ap-pw.sh` sets the Wi-Fi password of the Shelly access point used by the tablet.

@@ -1,0 +1,15 @@
+services:
+  photoframe:
+    build: .
+    image: ghcr.io/heinzel8/photoframe:latest
+    container_name: photoframe
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      PHOTOFRAME_PHOTOS: /photos
+      PHOTOFRAME_CACHE: /cache
+      PHOTOFRAME_RECURSIVE: "1"
+    volumes:
+      - /mnt/user/photos/frame:/photos:ro
+      - /mnt/user/appdata/photoframe/cache:/cache

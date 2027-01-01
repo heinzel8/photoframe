@@ -6,8 +6,9 @@ from urllib.parse import urlparse, parse_qs, unquote
 from PIL import Image, ImageOps
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-PHOTOS = os.path.join(BASE, "photos")
-CACHE = os.path.join(BASE, "cache")
+DATA = os.path.expanduser(os.environ.get("PHOTOFRAME_DATA", "~/photoframe"))
+PHOTOS = os.environ.get("PHOTOFRAME_PHOTOS", os.path.join(DATA, "photos"))
+CACHE = os.environ.get("PHOTOFRAME_CACHE", os.path.join(DATA, "cache"))
 PORT = int(os.environ.get("PORT", "8080"))
 EXTS = (".jpg", ".jpeg", ".png", ".webp")
 lock = threading.Lock()

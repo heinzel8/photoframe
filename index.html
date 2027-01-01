@@ -17,11 +17,13 @@
 
   #ui { display: none; }
   #ui.show { display: block; }
-  .nav { position: absolute; top: 50%; width: 96px; height: 96px; margin-top: -48px;
-         border: 0; border-radius: 48px; background: rgba(0,0,0,.5); color: #fff;
-         font-size: 48px; line-height: 96px; text-align: center; cursor: pointer; }
-  #prev { left: 24px; }
-  #next { right: 24px; }
+  .nav { position: absolute; top: 50%; width: 64px; height: 64px; margin-top: -32px;
+         border: 0; border-radius: 32px; background: rgba(0,0,0,.18);
+         color: rgba(255,255,255,.55); font-size: 34px; line-height: 60px;
+         text-align: center; cursor: pointer; padding: 0; }
+  .nav:active { background: rgba(0,0,0,.4); color: #fff; }
+  #prev { left: 16px; }
+  #next { right: 16px; }
 
   #bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 380px 14px 20px;
          min-height: 30px; background: rgba(0,0,0,.6); color: #eee; font-size: 18px;
@@ -228,10 +230,31 @@ document.addEventListener('webkitfullscreenchange', fullLabel);
 if (!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen))
   fullBtn.style.display = 'none';
 
+// ---------- swipe (touch devices) ----------
+var swiped = 0;
+if ('ontouchstart' in window) {
+  var tx = 0, ty = 0, tt = 0, track = false;
+  document.addEventListener('touchstart', function (e) {
+    var t = e.target;
+    track = e.touches.length === 1 && t.tagName !== 'BUTTON' && !mapbox.contains(t);
+    if (track) { tx = e.touches[0].clientX; ty = e.touches[0].clientY; tt = Date.now(); }
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!track) return;
+    track = false;
+    var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy) && Date.now() - tt < 800) {
+      go(dx < 0 ? 1 : -1);          // swipe left = next, swipe right = previous
+      swiped = Date.now();          // suppress the tap toggle that follows
+    }
+  }, { passive: true });
+}
+
 // ---------- controls ----------
 // single tap on the photo toggles the controls; they stay until the next tap
 document.body.addEventListener('click', function (ev) {
   if (ev.target.tagName === 'BUTTON') return;
+  if (Date.now() - swiped < 500) return;
   ui.className = ui.className === 'show' ? '' : 'show';
   updateMap();
 });

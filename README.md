@@ -29,6 +29,7 @@ Place names: summit within 0.4 km, else the village/town/city you are in, else "
 ## Controls
 
 - Tap: show/hide controls (prev/next, full screen, map, pause, photo info)
+- Swipe left/right (touch): next/previous photo
 - Map: resize with the handle at its top-left corner
 - Keys: left/right, space (pause), `i` (info), `m` (map), `f` (full screen)
 

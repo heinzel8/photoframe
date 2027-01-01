@@ -5,7 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photo Frame</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body.idle { cursor: none; }
+  #msg { position: absolute; left: 0; right: 0; top: 45%; text-align: center; color: #aaa;
+         font: 20px sans-serif; display: none; }
   img { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;
         opacity: 0; transition: opacity 1s; }
   img.on { opacity: 1; }
@@ -13,6 +16,7 @@
 </head>
 <body>
 <img id="a"><img id="b">
+<div id="msg"></div>
 <script>
 var INTERVAL = 15000;   // ms per photo
 var PRELOAD = 3;        // photos to preload ahead
@@ -38,24 +42,53 @@ function show() {
   if (!list.length) return;
   var n = list[pos % list.length];
   back.onload = function () {
+    status('');
     back.className = 'on'; front.className = '';
     var t = front; front = back; back = t;
     delete cache[n];
     pos = (pos + 1) % list.length;
     preload();
   };
-  back.onerror = function () { pos = (pos + 1) % list.length; };
+  back.onerror = function () { pos = (pos + 1) % list.length; status('Photo server not reachable, retrying...'); };
   back.src = url(n);
 }
 
+var msg = document.getElementById('msg'), retry = null;
+function status(t) { msg.textContent = t || ''; msg.style.display = t ? 'block' : 'none'; }
+
 function loadList() {
+  if (location.protocol === 'file:') {
+    return status('Open via the server, e.g. http://localhost:8080/');
+  }
   var x = new XMLHttpRequest();
   x.open('GET', '/api/list');
+  x.timeout = 10000;
   x.onload = function () {
-    try { list = JSON.parse(x.responseText); pos = 0; cache = {}; preload(); } catch (e) {}
+    try {
+      var l = JSON.parse(x.responseText);
+      if (!l.length) return fail('No photos found on server');
+      list = l; pos = 0; cache = {}; status(''); preload();
+      if (retry) { clearTimeout(retry); retry = null; }
+    } catch (e) { fail('Bad response from server'); }
   };
+  x.onerror = x.ontimeout = function () { fail('Photo server not reachable, retrying...'); };
   x.send();
 }
+
+function fail(t) {
+  if (!list.length) status(t);
+  if (!retry) retry = setTimeout(function () { retry = null; loadList(); }, 30000);
+}
+
+// hide cursor after 3 s without movement
+var idleTimer = null;
+function wake() {
+  document.body.className = '';
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(function () { document.body.className = 'idle'; }, 3000);
+}
+document.addEventListener('mousemove', wake);
+wake();
 
 document.body.addEventListener('click', function () {
   var e = document.documentElement;

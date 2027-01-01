@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Minimal photo frame server: serves a slideshow page and resized images."""
-import json, os, random, signal, sys, threading, time, urllib.request
+import json, os, random, signal, sys, threading, time, urllib.parse, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
 from PIL import Image, ImageOps
@@ -14,7 +14,6 @@ RECURSIVE = os.environ.get("PHOTOFRAME_RECURSIVE", "1") == "1"
 EXTS = (".jpg", ".jpeg", ".png", ".webp")
 GEO = os.environ.get("PHOTOFRAME_GEO", "1") == "1"          # place names + map tiles
 LANG = os.environ.get("PHOTOFRAME_LANG", "de")
-HOME_CC = os.environ.get("PHOTOFRAME_HOME_COUNTRY", "de")   # country code hidden in place names
 UA = "photoframe/1.0 (+https://github.com/heinzel8/photoframe)"
 STATIC = {"leaflet.js": "application/javascript", "leaflet.css": "text/css"}
 lock = threading.Lock()
@@ -51,6 +50,7 @@ _meta = {}
 _places = None
 _geo_lock = threading.Lock()
 _last_geo = [0.0]
+_backoff = [0.0]
 
 
 def _fetch(url):
@@ -74,39 +74,92 @@ def gps(ex):
         return None
 
 
+def _km(lat1, lon1, lat2, lon2):
+    import math
+    p = math.pi / 180
+    a = (math.sin((lat2 - lat1) * p / 2) ** 2 +
+         math.cos(lat1 * p) * math.cos(lat2 * p) * math.sin((lon2 - lon1) * p / 2) ** 2)
+    return 12742 * math.asin(math.sqrt(a))
+
+
+PEAK_KM = float(os.environ.get("PHOTOFRAME_PEAK_KM", "0.4"))   # max distance to a summit
+# max distance (km) from a place node to still count as "in" the place
+_RADIUS = {"city": 5.0, "town": 2.5, "village": 1.2}
+OVERPASS = os.environ.get("PHOTOFRAME_OVERPASS", "https://overpass-api.de/api/interpreter")
+
+
+def _overpass(lat, lon):
+    """Named peaks and settlements around a point (one Overpass request, max 1 req/s)."""
+    q = (f"[out:json][timeout:20];("
+         f"node(around:{int(PEAK_KM * 1000)},{lat},{lon})[natural=peak][name];"
+         f'node(around:20000,{lat},{lon})[place~"^(city|town|village)$"][name];'
+         f");out;")
+    wait = 1.1 - (time.time() - _last_geo[0])
+    if wait > 0:
+        time.sleep(wait)
+    _last_geo[0] = time.time()
+    req = urllib.request.Request(OVERPASS, data=urllib.parse.urlencode({"data": q}).encode(),
+                                 headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=25) as r:
+        return json.loads(r.read()).get("elements", [])
+
+
+def _label(lat, lon, els):
+    def name(t):
+        return t.get(f"name:{LANG}") or t.get("name")
+    peaks, places = [], []
+    for e in els:
+        t = e.get("tags", {})
+        d = _km(lat, lon, e["lat"], e["lon"])
+        (peaks if t.get("natural") == "peak" else places).append((d, t))
+    if peaks:                                        # at or close to a summit
+        d, t = min(peaks, key=lambda x: x[0])
+        ele = t.get("ele", "").replace(",", ".").split(" ")[0]
+        try:
+            return f"{name(t)} ({round(float(ele))} m)"
+        except ValueError:
+            return name(t)
+    if not places:
+        return None
+    inside = [(d, t) for d, t in places if d <= _RADIUS[t["place"]]]
+    for kinds in (("city", "town"), ("village",)):   # prefer the town/city you are in
+        hit = [(d, t) for d, t in inside if t["place"] in kinds]
+        if hit:
+            return name(min(hit, key=lambda x: x[0])[1])
+    big = [(d, t) for d, t in places if t["place"] in ("town", "city")]
+    d, t = min(big or places, key=lambda x: x[0])
+    return "close to " + name(t)
+
+
 def place(lat, lon):
-    """Place name via OSM Nominatim, cached on disk (~100 m grid)."""
+    """Peak, city/town/village, or "close to <town>". Cached on disk (~100 m grid)."""
     global _places
     key = f"{lat:.3f},{lon:.3f}"
-    path = os.path.join(CACHE, "places.json")
+    path = os.path.join(CACHE, "places-v4.json")
     with _geo_lock:
         if _places is None:
             try:
-                with open(path) as f: _places = json.load(f)
+                with open(path) as f:
+                    _places = json.load(f)
             except Exception:
                 _places = {}
         if key in _places:
             return _places[key]
-        wait = 1.1 - (time.time() - _last_geo[0])   # Nominatim: max 1 req/s
-        if wait > 0: time.sleep(wait)
-        _last_geo[0] = time.time()
+        if time.time() < _backoff[0]:
+            return None
         try:
-            url = (f"https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14"
-                   f"&lat={lat}&lon={lon}&accept-language={LANG}")
-            a = json.loads(_fetch(url)).get("address", {})
-        except Exception:
-            return None                              # don't cache failures
-        local = next((a[k] for k in ("village", "town", "city", "municipality",
-                                      "hamlet", "suburb") if k in a), None)
-        region = next((a[k] for k in ("county", "state") if k in a), None)
-        cc = a.get("country_code")
-        country = a.get("country") if cc and cc != HOME_CC else None
-        name = ", ".join(x for x in (local, region, country) if x)
-        _places[key] = name or None
+            label = _label(lat, lon, _overpass(lat, lon))
+        except Exception as e:
+            print(f"place lookup failed: {e}", flush=True)
+            if "429" in str(e) or "504" in str(e):
+                _backoff[0] = time.time() + 60        # Overpass busy: pause lookups
+            return None                               # don't cache failures
+        _places[key] = label
         tmp = path + ".tmp"
-        with open(tmp, "w") as f: json.dump(_places, f, ensure_ascii=False, indent=0)
+        with open(tmp, "w") as f:
+            json.dump(_places, f, ensure_ascii=False, indent=0)
         os.replace(tmp, path)
-        return _places[key]
+        return label
 
 
 def tile(z, x, y):

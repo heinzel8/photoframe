@@ -14,27 +14,36 @@
   .ph.on { opacity: 1; }
   #msg { position: absolute; left: 0; right: 0; top: 45%; text-align: center; color: #aaa;
          font-size: 20px; display: none; }
-  #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: none; }
+
+  #ui { display: none; }
   #ui.show { display: block; }
   .nav { position: absolute; top: 50%; width: 96px; height: 96px; margin-top: -48px;
          border: 0; border-radius: 48px; background: rgba(0,0,0,.5); color: #fff;
          font-size: 48px; line-height: 96px; text-align: center; cursor: pointer; }
   #prev { left: 24px; }
   #next { right: 24px; }
-  #bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 20px;
-         background: rgba(0,0,0,.6); color: #eee; font-size: 18px; line-height: 1.4; }
-  #bar b { color: #fff; }
-  #bar { padding-right: 240px; }
-  #bar .place { color: #fff; font-weight: bold; }
-  #mapbtn { position: absolute; right: 120px; bottom: 10px; padding: 8px 18px; border: 0;
-            border-radius: 8px; background: rgba(255,255,255,.2); color: #fff;
-            font-size: 18px; cursor: pointer; display: none; }
-  #mapbtn.on { background: rgba(255,255,255,.45); }
-  #map { position: absolute; right: 16px; bottom: 70px; width: 420px; height: 300px;
-         border-radius: 8px; display: none; }
-  #pause { position: absolute; right: 16px; bottom: 10px; padding: 8px 18px; border: 0;
-           border-radius: 8px; background: rgba(255,255,255,.2); color: #fff;
-           font-size: 18px; cursor: pointer; }
+
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 380px 14px 20px;
+         min-height: 30px; background: rgba(0,0,0,.6); color: #eee; font-size: 18px;
+         line-height: 1.4; }
+  #bar b, #bar .place { color: #fff; font-weight: bold; }
+  #btns { position: absolute; right: 16px; bottom: 10px; }
+  #btns button { margin-left: 8px; padding: 8px 16px; border: 0; border-radius: 8px;
+                 background: rgba(255,255,255,.2); color: #fff; font-size: 18px; cursor: pointer; }
+  #btns button.on { background: rgba(255,255,255,.45); }
+
+  #mapbox { position: absolute; right: 16px; bottom: 76px; width: 420px; height: 300px;
+            border-radius: 8px; overflow: hidden; background: #ddd; display: none; }
+  #map { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
+  #nogps { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: none;
+           background: rgba(30,30,30,.85); color: #ddd; font-size: 18px; z-index: 1000;
+           text-align: center; padding-top: 30%; box-sizing: border-box; }
+  #grip { position: absolute; left: 0; top: 0; width: 44px; height: 44px; z-index: 1001;
+          cursor: nwse-resize; touch-action: none;
+          background: linear-gradient(135deg, rgba(0,0,0,.55) 50%, transparent 50%); }
+  #grip:after { content: ''; position: absolute; left: 7px; top: 7px; width: 14px; height: 14px;
+                border-left: 3px solid #fff; border-top: 3px solid #fff; }
+  .leaflet-tile-container img { width: 256.5px !important; height: 256.5px !important; } /* no seams */
 </style>
 </head>
 <body>
@@ -43,32 +52,33 @@
 <div id="ui">
   <button id="prev" class="nav">&#8249;</button>
   <button id="next" class="nav">&#8250;</button>
+  <div id="mapbox"><div id="map"></div><div id="nogps">No GPS position<br>for this photo</div><div id="grip"></div></div>
   <div id="bar"></div>
-  <button id="mapbtn">Map</button>
-  <button id="pause">Pause</button>
-  <div id="map"></div>
+  <div id="btns">
+    <button id="fullbtn">Full screen</button><button id="mapbtn">Map</button><button id="pause">Pause</button>
+  </div>
 </div>
 <script src="/static/leaflet.js"></script>
 <script>
 var INTERVAL = 15000;   // ms per photo
 var PRELOAD = 3;        // photos to preload ahead
 var RELIST = 3600000;   // refresh photo list every hour
-var UI_HIDE = 15000;    // hide controls after 15 s without input
 
 var dpr = window.devicePixelRatio || 1;
 var W = Math.floor(Math.max(screen.width, screen.height) * dpr);
 var H = Math.floor(Math.min(screen.width, screen.height) * dpr);
 if (window.innerHeight > window.innerWidth) { var t = W; W = H; H = t; }
 
-var list = [], pos = -1, cache = {}, paused = false, timer = null, uiTimer = null;
-var front = document.getElementById('a'), back = document.getElementById('b');
-var msg = document.getElementById('msg'), ui = document.getElementById('ui');
-var bar = document.getElementById('bar'), pauseBtn = document.getElementById('pause');
+function $(id) { return document.getElementById(id); }
+var list = [], pos = -1, cache = {}, paused = false, timer = null, cur = null;
+var front = $('a'), back = $('b'), msg = $('msg'), ui = $('ui'), bar = $('bar');
+var pauseBtn = $('pause'), mapBtn = $('mapbtn'), fullBtn = $('fullbtn');
+var store = window.localStorage || {};
 
-function $get(path, ok, err) {
+function getJSON(path, ok, err) {
   var x = new XMLHttpRequest();
   x.open('GET', path);
-  x.timeout = 10000;
+  x.timeout = 20000;
   x.onload = function () {
     if (x.status !== 200) return err && err();
     try { ok(JSON.parse(x.responseText)); } catch (e) { err && err(); }
@@ -76,19 +86,19 @@ function $get(path, ok, err) {
   x.onerror = x.ontimeout = function () { err && err(); };
   x.send();
 }
-
 function url(n) { return '/img/' + encodeURIComponent(n) + '?w=' + W + '&h=' + H; }
 function wrap(i) { return (i % list.length + list.length) % list.length; }
 function status(t) { msg.textContent = t || ''; msg.style.display = t ? 'block' : 'none'; }
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) {
+  return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
+// ---------- slideshow ----------
 function preload() {
   for (var i = 1; i <= PRELOAD && list.length; i++) {
     var n = list[wrap(pos + i)];
     if (!cache[n]) { cache[n] = new Image(); cache[n].src = url(n); }
   }
 }
-
-// --- slideshow ---
 function go(step) {
   if (!list.length) return;
   var i = wrap(pos + step), n = list[i];
@@ -99,27 +109,26 @@ function go(step) {
     pos = i;
     delete cache[n];
     preload();
-    if (ui.className === 'show') info();
+    info();
   };
   back.onerror = function () { pos = i; status('Photo server not reachable, retrying...'); };
   back.src = url(n);
   schedule();
 }
-
 function schedule() {
   clearTimeout(timer);
   if (!paused) timer = setTimeout(function () { go(1); }, INTERVAL);
 }
 
-// --- photo list ---
+// ---------- photo list ----------
 var retry = null;
 function loadList(first) {
   if (location.protocol === 'file:') return status('Open via the server, e.g. http://localhost:8080/');
-  $get('/api/list', function (l) {
+  getJSON('/api/list', function (l) {
     if (!l.length) return fail('No photos found on server');
-    var cur = list[pos];
+    var c = list[pos];
     list = l; cache = {};
-    pos = cur ? l.indexOf(cur) : -1;   // keep current photo after refresh
+    pos = c ? l.indexOf(c) : -1;        // keep current photo after refresh
     if (retry) { clearTimeout(retry); retry = null; }
     if (first || pos < 0) { pos = -1; go(1); } else preload();
   }, function () { fail('Photo server not reachable, retrying...'); });
@@ -129,7 +138,7 @@ function fail(t) {
   if (!retry) retry = setTimeout(function () { retry = null; loadList(!list.length); }, 30000);
 }
 
-// --- info bar ---
+// ---------- info bar ----------
 function fmtDate(d) {   // "2026:11:07 13:42:30" -> "07.11.2026 13:42"
   var m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2})/.exec(d || '');
   return m ? m[3] + '.' + m[2] + '.' + m[1] + ' ' + m[4] + ':' + m[5] : (d || '');
@@ -137,87 +146,114 @@ function fmtDate(d) {   // "2026:11:07 13:42:30" -> "07.11.2026 13:42"
 function info() {
   var n = list[pos];
   if (!n) return;
-  cur = null; updateMap();
+  cur = { name: n, lat: null, loading: true };
   bar.innerHTML = '<b>' + (pos + 1) + ' / ' + list.length + '</b> &nbsp; ' + esc(n);
-  $get('/api/meta/' + encodeURIComponent(n), function (m) {
+  updateMap();
+  getJSON('/api/meta/' + encodeURIComponent(n), function (m) {
     if (list[pos] !== n) return;
     cur = m;
-    var parts = ['<b>' + (pos + 1) + ' / ' + list.length + '</b>'];
-    if (m.place) parts.push('<span class="place">' + esc(m.place) + '</span>');
-    parts.push(esc(n));
-    if (m.date) parts.push(fmtDate(m.date));
-    if (m.width) parts.push(m.width + '&times;' + m.height);
-    if (m.bytes) parts.push((m.bytes / 1048576).toFixed(1) + ' MB');
-    if (m.camera) parts.push(esc(m.camera));
-    if (paused) parts.push('paused');
-    bar.innerHTML = parts.join(' &nbsp;&middot;&nbsp; ');
-    mapBtn.style.display = m.lat != null ? 'block' : 'none';
+    var p = ['<b>' + (pos + 1) + ' / ' + list.length + '</b>'];
+    if (m.place) p.push('<span class="place">' + esc(m.place) + '</span>');
+    if (m.date) p.push(fmtDate(m.date));
+    p.push(esc(n));
+    if (m.width) p.push(m.width + '&times;' + m.height);
+    if (m.bytes) p.push((m.bytes / 1048576).toFixed(1) + ' MB');
+    if (m.camera) p.push(esc(m.camera));
+    bar.innerHTML = p.join(' &nbsp;&middot;&nbsp; ');
     updateMap();
   });
 }
-function esc(s) { return String(s).replace(/[&<>"]/g, function (c) {
-  return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
-// --- map ---
-var cur = null, map = null, marker = null, mapOn = false;
-var mapBtn = document.getElementById('mapbtn'), mapDiv = document.getElementById('map');
+// ---------- map ----------
+var map = null, marker = null, mapOn = store.mapOn === '1';
+var mapbox = $('mapbox'), nogps = $('nogps');
 function updateMap() {
-  var show = mapOn && ui.className === 'show' && cur && cur.lat != null && window.L;
-  mapDiv.style.display = show ? 'block' : 'none';
   mapBtn.className = mapOn ? 'on' : '';
-  if (!show) return;
-  var ll = [cur.lat, cur.lon];
+  var show = mapOn && ui.className === 'show';
+  mapbox.style.display = show ? 'block' : 'none';
+  if (!show || !window.L) return;
+  var has = cur && cur.lat != null;
+  nogps.style.display = has || (cur && cur.loading) ? 'none' : 'block';
   if (!map) {
-    map = L.map(mapDiv, { zoomControl: false, attributionControl: true });
+    map = L.map('map', { zoomControl: false, attributionControl: true });
     L.tileLayer('/tiles/{z}/{x}/{y}.png', { maxZoom: 19,
       attribution: '&copy; OpenStreetMap' }).addTo(map);
-    marker = L.circleMarker(ll, { radius: 9, color: '#fff', weight: 3,
-      fillColor: '#e33', fillOpacity: 1 }).addTo(map);
-    map.setView(ll, 13);
-  } else {
-    map.invalidateSize();
-    marker.setLatLng(ll);
-    map.setView(ll, map.getZoom());
+    map.setView([48.9, 13.0], 6);
   }
+  map.invalidateSize();
+  if (!has) { if (marker) { map.removeLayer(marker); marker = null; } return; }
+  var ll = [cur.lat, cur.lon];
+  if (!marker) marker = L.circleMarker(ll, { radius: 9, color: '#fff', weight: 3,
+                                             fillColor: '#e33', fillOpacity: 1 }).addTo(map);
+  else marker.setLatLng(ll);
+  map.setView(ll, map.getZoom() < 9 ? 13 : map.getZoom());
 }
-mapBtn.onclick = function () { mapOn = !mapOn; updateMap(); showUI(); };
-mapDiv.addEventListener('click', function (e) { e.stopPropagation(); showUI(); });
+mapBtn.onclick = function () { mapOn = !mapOn; store.mapOn = mapOn ? '1' : '0'; updateMap(); };
+mapbox.addEventListener('click', function (e) { e.stopPropagation(); });
 
-// --- controls ---
-function isFull() { return document.fullscreenElement || document.webkitFullscreenElement; }
-function enterFull() {
-  var e = document.documentElement, f = e.requestFullscreen || e.webkitRequestFullscreen;
-  if (f) f.call(e);
-}
-function showUI() {
-  ui.className = 'show'; info();
-  clearTimeout(uiTimer);
-  uiTimer = setTimeout(hideUI, UI_HIDE);
-}
-function hideUI() { ui.className = ''; clearTimeout(uiTimer); updateMap(); }
+// resize: drag the grip at the top-left corner (map is anchored bottom-right)
+(function () {
+  var grip = $('grip'), sx, sy, sw, sh, drag = false;
+  function size(w, h) {
+    w = Math.max(200, Math.min(w, window.innerWidth - 32));
+    h = Math.max(150, Math.min(h, window.innerHeight - 100));
+    mapbox.style.width = w + 'px'; mapbox.style.height = h + 'px';
+    if (map) map.invalidateSize();
+  }
+  if (store.mapW) size(+store.mapW, +store.mapH);
+  grip.addEventListener('pointerdown', function (e) {
+    drag = true; sx = e.clientX; sy = e.clientY;
+    sw = mapbox.offsetWidth; sh = mapbox.offsetHeight;
+    grip.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation();
+  });
+  grip.addEventListener('pointermove', function (e) {
+    if (drag) size(sw + sx - e.clientX, sh + sy - e.clientY);
+  });
+  grip.addEventListener('pointerup', function () {
+    drag = false; store.mapW = mapbox.offsetWidth; store.mapH = mapbox.offsetHeight;
+  });
+  grip.addEventListener('click', function (e) { e.stopPropagation(); });
+})();
 
+// ---------- full screen ----------
+function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function toggleFull() {
+  var d = document, e = d.documentElement;
+  if (isFull()) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else (e.requestFullscreen || e.webkitRequestFullscreen).call(e);
+}
+function fullLabel() { fullBtn.textContent = isFull() ? 'Exit full screen' : 'Full screen'; }
+document.addEventListener('fullscreenchange', fullLabel);
+document.addEventListener('webkitfullscreenchange', fullLabel);
+if (!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen))
+  fullBtn.style.display = 'none';
+
+// ---------- controls ----------
+// single tap on the photo toggles the controls; they stay until the next tap
 document.body.addEventListener('click', function (ev) {
-  var de = document.documentElement;
-  if (!isFull() && (de.requestFullscreen || de.webkitRequestFullscreen)) { enterFull(); return; }  // 1st tap: full screen
-  if (ev.target.tagName === 'BUTTON') return;       // handled by button
-  if (ui.className === 'show') hideUI(); else showUI();   // next taps: toggle controls
+  if (ev.target.tagName === 'BUTTON') return;
+  ui.className = ui.className === 'show' ? '' : 'show';
+  updateMap();
 });
-document.getElementById('prev').onclick = function () { go(-1); showUI(); };
-document.getElementById('next').onclick = function () { go(1); showUI(); };
+$('prev').onclick = function () { go(-1); };
+$('next').onclick = function () { go(1); };
+fullBtn.onclick = toggleFull;
 pauseBtn.onclick = function () {
   paused = !paused;
   pauseBtn.textContent = paused ? 'Play' : 'Pause';
-  schedule(); showUI();
+  pauseBtn.className = paused ? 'on' : '';
+  schedule();
 };
 document.addEventListener('keydown', function (e) {
-  if (e.key === 'ArrowRight') { go(1); showUI(); }
-  else if (e.key === 'ArrowLeft') { go(-1); showUI(); }
+  if (e.key === 'ArrowRight') go(1);
+  else if (e.key === 'ArrowLeft') go(-1);
   else if (e.key === ' ') pauseBtn.onclick();
   else if (e.key === 'm') mapBtn.onclick();
-  else if (e.key === 'i') { ui.className === 'show' ? hideUI() : showUI(); }
+  else if (e.key === 'f') toggleFull();
+  else if (e.key === 'i') { ui.className = ui.className === 'show' ? '' : 'show'; updateMap(); }
 });
 
-// hide cursor after 3 s without movement
+// hide mouse cursor after 3 s without movement
 var idleTimer = null;
 function wake() {
   document.body.className = '';

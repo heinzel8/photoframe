@@ -2,80 +2,145 @@
 <html>
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <title>Photo Frame</title>
 <link rel="stylesheet" href="/static/leaflet.css">
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
-               font-family: sans-serif; -webkit-user-select: none; user-select: none; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none;
+               font-family: sans-serif; -webkit-user-select: none; user-select: none;
+               -webkit-tap-highlight-color: transparent; }
   body.idle { cursor: none; }
-  .ph { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;
-        opacity: 0; transition: opacity 1s; }
-  .ph.on { opacity: 1; }
+  button { font-family: inherit; }
+
+  /* slides: each holds one photo or a pair of portrait photos */
+  .sl { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; overflow: hidden; }
+  .zw { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex;
+        transform-origin: 0 0; }
+  .zw img { flex: 1; min-width: 0; height: 100%; object-fit: contain; }
   #msg { position: absolute; left: 0; right: 0; top: 45%; text-align: center; color: #aaa;
          font-size: 20px; display: none; }
+  #toast { position: absolute; left: 50%; top: 20px; transform: translateX(-50%); padding: 10px 18px;
+           background: rgba(0,0,0,.75); color: #fff; border-radius: 8px; font-size: 18px;
+           display: none; z-index: 1300; }
 
-  #ui { display: none; }
-  #ui.show { display: block; }
   .nav { position: absolute; top: 50%; width: 64px; height: 64px; margin-top: -32px;
-         border: 0; border-radius: 32px; background: rgba(0,0,0,.18);
-         color: rgba(255,255,255,.55); font-size: 34px; line-height: 60px;
-         text-align: center; padding: 0; pointer-events: none; }  /* visual only */
+         border-radius: 32px; background: rgba(0,0,0,.18); color: rgba(255,255,255,.55);
+         font-size: 34px; line-height: 60px; text-align: center; pointer-events: none; display: none; }
   #prev { left: 16px; }
   #next { right: 16px; }
 
-  #bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 380px 14px 20px;
-         min-height: 30px; background: rgba(0,0,0,.6); color: #eee; font-size: 18px;
-         line-height: 1.4; }
-  #bar b, #bar .place { color: #fff; font-weight: bold; }
-  #btns { position: absolute; right: 16px; bottom: 10px; }
-  #btns button { margin-left: 8px; padding: 8px 16px; border: 0; border-radius: 8px;
-                 background: rgba(255,255,255,.2); color: #fff; font-size: 18px; cursor: pointer; }
-  #btns button.on { background: rgba(255,255,255,.45); }
+  #clock { position: absolute; color: #fff; font-weight: bold; text-shadow: 0 0 6px #000, 0 0 2px #000;
+           padding: 12px 20px; display: none; z-index: 960; pointer-events: none; }
 
-  #mapbox { position: absolute; right: 16px; bottom: 76px; width: 420px; height: 300px;
-            border-radius: 8px; overflow: hidden; background: #ddd; display: none; }
+  /* controls: touch-size buttons at the top */
+  #btns { position: absolute; top: 0; left: 0; right: 0; padding: 10px 12px; text-align: right;
+          background: linear-gradient(rgba(0,0,0,.55), transparent); display: none; z-index: 1000; }
+  #btns button { margin: 0 0 0 10px; min-width: 64px; height: 52px; padding: 0 18px; border: 0;
+                 border-radius: 10px; background: rgba(255,255,255,.22); color: #fff; font-size: 19px; }
+  #btns button.on { background: rgba(255,255,255,.5); }
+  #btns button:active, .panel button:active { background: rgba(255,255,255,.6); }
+
+  /* info line: always one line */
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 0 20px; color: #eee;
+         white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: none; z-index: 1000; }
+  #bar b, #bar .place { color: #fff; font-weight: bold; }
+
+  #mapbox { position: absolute; right: 16px; bottom: 72px; width: 420px; height: 300px;
+            border-radius: 8px; overflow: hidden; background: #ddd; display: none; z-index: 950; }
+  #mapbox.max { left: 16px !important; top: 80px !important; right: 16px !important;
+                bottom: 72px !important; width: auto !important; height: auto !important; }
+  #mapbox.max #grip { display: none; }
   #map { position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
   #nogps { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: none;
            background: rgba(30,30,30,.85); color: #ddd; font-size: 18px; z-index: 1000;
            text-align: center; padding-top: 30%; box-sizing: border-box; }
-  #grip { position: absolute; left: 0; top: 0; width: 44px; height: 44px; z-index: 1001;
+  #grip { position: absolute; left: 0; top: 0; width: 52px; height: 52px; z-index: 1001;
           cursor: nwse-resize; touch-action: none;
           background: linear-gradient(135deg, rgba(0,0,0,.55) 50%, transparent 50%); }
-  #grip:after { content: ''; position: absolute; left: 7px; top: 7px; width: 14px; height: 14px;
+  #grip:after { content: ''; position: absolute; left: 8px; top: 8px; width: 14px; height: 14px;
                 border-left: 3px solid #fff; border-top: 3px solid #fff; }
+  #mapctl { position: absolute; right: 6px; top: 6px; z-index: 1001; }
+  #mapctl button { width: 48px; height: 48px; margin-left: 6px; border: 0; border-radius: 8px;
+                   background: rgba(0,0,0,.6); color: #fff; font-size: 24px; padding: 0; }
   .leaflet-tile-container img { width: 256.5px !important; height: 256.5px !important; } /* no seams */
+
+  /* panels */
+  .panel { position: absolute; background: rgba(20,20,20,.92); color: #eee; border-radius: 10px;
+           font-size: 18px; z-index: 1100; display: none; }
+  .panel h3 { margin: 0; padding: 0 0 0 16px; height: 56px; line-height: 56px; font-size: 19px;
+              background: rgba(255,255,255,.12); border-radius: 10px 10px 0 0; }
+  .panel .x { float: right; width: 56px; height: 56px; border: 0; background: none; color: #fff;
+              font-size: 24px; padding: 0; }
+  #details { left: 16px; top: 80px; width: 380px; }
+  #details h3 { touch-action: none; cursor: move; }
+  #dettab { padding: 8px 16px 12px; max-height: 60vh; overflow: auto; }
+  #dettab table { border-spacing: 0 5px; }
+  #dettab td { vertical-align: top; word-break: break-all; }
+  #dettab td:first-child { color: #aaa; padding-right: 12px; white-space: nowrap; word-break: normal; }
+  #dettab hr { border: 0; border-top: 1px solid #555; }
+
+  #settings { left: 50%; top: 16px; bottom: 16px; width: 560px; max-width: 96%;
+              transform: translateX(-50%); flex-direction: column; }
+  #settings.open { display: flex; }
+  #sbody { flex: 1; overflow-y: auto; touch-action: pan-y; padding: 4px 16px 16px;
+           -webkit-overflow-scrolling: touch; }
+  .sec { color: #9cf; margin: 18px 0 4px; font-size: 16px; text-transform: uppercase; }
+  .row { display: flex; align-items: center; min-height: 56px; border-bottom: 1px solid #333; }
+  .row > span:first-child { flex: 1; padding-right: 10px; }
+  .step { display: flex; align-items: center; }
+  .step button, .seg button { height: 48px; min-width: 52px; border: 0; border-radius: 8px;
+                              background: rgba(255,255,255,.2); color: #fff; font-size: 20px; padding: 0 12px; }
+  .step span { min-width: 74px; text-align: center; }
+  .seg { display: flex; flex-wrap: wrap; justify-content: flex-end; }
+  .seg button { margin: 4px 0 4px 6px; font-size: 17px; }
+  .seg button.on { background: #3a7bd5; }
+  .sw { width: 64px; height: 36px; border-radius: 18px; background: #555; position: relative; flex: none; }
+  .sw:after { content: ''; position: absolute; left: 3px; top: 3px; width: 30px; height: 30px;
+              border-radius: 15px; background: #fff; transition: left .15s; }
+  .sw.on { background: #3a7bd5; }
+  .sw.on:after { left: 31px; }
+  .row input[type=date] { font-size: 18px; height: 44px; }
+  #folders { max-height: 260px; overflow-y: auto; touch-action: pan-y; }
+  #folders .row { min-height: 50px; }
+  .hint { color: #999; font-size: 15px; padding: 6px 0; }
 </style>
 </head>
 <body>
-<img id="a" class="ph"><img id="b" class="ph">
-<div id="msg"></div>
-<div id="ui">
-  <button id="prev" class="nav">&#8249;</button>
-  <button id="next" class="nav">&#8250;</button>
-  <div id="mapbox"><div id="map"></div><div id="nogps">No GPS position<br>for this photo</div><div id="grip"></div></div>
-  <div id="bar"></div>
-  <div id="btns">
-    <button id="fullbtn">Full screen</button><button id="mapbtn">Map</button><button id="pause">Pause</button>
-  </div>
+<div id="stage">
+  <div class="sl" id="a"><div class="zw"></div></div>
+  <div class="sl" id="b"><div class="zw"></div></div>
 </div>
+<div id="msg"></div>
+<div id="toast"></div>
+<div id="clock"></div>
+<div id="prev" class="nav">&#8249;</div>
+<div id="next" class="nav">&#8250;</div>
+<div id="mapbox"><div id="map"></div><div id="nogps">No GPS position<br>for this photo</div>
+  <div id="grip"></div>
+  <div id="mapctl"><button id="mapmax">&#9633;</button><button id="mapclose">&#10005;</button></div></div>
+<div id="btns">
+  <button id="fullbtn">Full screen</button><button id="mapbtn">Map</button><button id="detbtn">Details</button><button id="setbtn">Settings</button><button id="pause">Pause</button>
+</div>
+<div id="bar"></div>
+<div id="details" class="panel"><h3>Details<button class="x" id="detx">&#10005;</button></h3><div id="dettab"></div></div>
+<div id="settings" class="panel"><h3>Settings<button class="x" id="setx">&#10005;</button></h3><div id="sbody"></div></div>
 <script src="/static/leaflet.js"></script>
 <script>
-var INTERVAL = 15000;   // ms per photo
-var PRELOAD = 3;        // photos to preload ahead
+var PRELOAD = 3;        // slides to preload ahead
 var RELIST = 3600000;   // refresh photo list every hour
 var EDGE = 0.15;        // width of the left/right tap zones (share of screen width)
 
 var dpr = window.devicePixelRatio || 1;
 var W = Math.floor(Math.max(screen.width, screen.height) * dpr);
 var H = Math.floor(Math.min(screen.width, screen.height) * dpr);
-if (window.innerHeight > window.innerWidth) { var t = W; W = H; H = t; }
+if (window.innerHeight > window.innerWidth) { var t0 = W; W = H; H = t0; }
 
 function $(id) { return document.getElementById(id); }
-var list = [], pos = -1, cache = {}, paused = false, timer = null, cur = null;
-var front = $('a'), back = $('b'), msg = $('msg'), ui = $('ui'), bar = $('bar');
-var pauseBtn = $('pause'), mapBtn = $('mapbtn'), fullBtn = $('fullbtn');
 var store = window.localStorage || {};
+var all = [];           // [name, date, portrait] from the server
+var slides = [], pos = -1, cache = {}, paused = false, timer = null, cur = [];
+var front = $('a'), back = $('b'), msg = $('msg'), bar = $('bar');
+var uiOn = false, detOn = store.detOn === '1', setOn = false, mapOn = store.mapOn === '1';
 
 function getJSON(path, ok, err) {
   var x = new XMLHttpRequest();
@@ -88,136 +153,449 @@ function getJSON(path, ok, err) {
   x.onerror = x.ontimeout = function () { err && err(); };
   x.send();
 }
-function url(n) { return '/img/' + encodeURIComponent(n) + '?w=' + W + '&h=' + H; }
-function wrap(i) { return (i % list.length + list.length) % list.length; }
+function url(n, pair) { return '/img/' + encodeURIComponent(n) + '?w=' + (pair ? W >> 1 : W) + '&h=' + H; }
+function wrap(i) { return (i % slides.length + slides.length) % slides.length; }
 function status(t) { msg.textContent = t || ''; msg.style.display = t ? 'block' : 'none'; }
+var toastT = null;
+function toast(t) {
+  var e = $('toast'); e.textContent = t; e.style.display = 'block';
+  clearTimeout(toastT); toastT = setTimeout(function () { e.style.display = 'none'; }, 4000);
+}
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) {
   return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
+// ---------- settings (per device, localStorage) ----------
+var DEF = {
+  interval: 15, transition: 'fade', transTime: 1, order: 'shuffle',
+  folders: [], dateMode: 'all', dayWindow: 3, dateFrom: '', dateTo: '', portrait: 'show',
+  dateFmt: 'dmy', seconds: false,
+  clock: 'off', clockDate: false, clockSize: 48,
+  infoSize: 18, infoBg: 60,
+  mapZoom: 13, mapSize: 'm',
+  pinInfo: false, pinControls: false, pinMap: false, pinDetails: false
+};
+var S = {};
+try { S = JSON.parse(store.settings || '{}') || {}; } catch (e) { S = {}; }
+for (var k in DEF) if (!(k in S)) S[k] = DEF[k];
+if (S.order === 'sorted') S.order = 'name';
+delete S.fit; delete S.fade;
+function saveS() { store.settings = JSON.stringify(S); }
+
+// ---------- dates ----------
+var WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+var MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+function parseD(d) {    // "2026:11:07 13:42:30" -> Date
+  var m = /^(\d{4}):(\d{2}):(\d{2})[ T](\d{2}):(\d{2}):?(\d{2})?/.exec(d || '');
+  return m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) : null;
+}
+function p2(n) { return n < 10 ? '0' + n : '' + n; }
+function fmtTime(t, sec) { return p2(t.getHours()) + ':' + p2(t.getMinutes()) + (sec ? ':' + p2(t.getSeconds()) : ''); }
+function fmtDay(t, f) {
+  var d = p2(t.getDate()), m = p2(t.getMonth() + 1), y = t.getFullYear();
+  if (f === 'iso') return y + '-' + m + '-' + d;
+  if (f === 'long') return WD[t.getDay()] + ' ' + t.getDate() + ' ' + MO[t.getMonth()] + ' ' + y;
+  return d + '.' + m + '.' + y;
+}
+function fmtDate(s, noTime) {
+  var t = parseD(s);
+  if (!t) return s || '';
+  var f = S.dateFmt;
+  return fmtDay(t, f === 'dateonly' ? 'dmy' : f) + (f === 'dateonly' || noTime ? '' : ' ' + fmtTime(t, S.seconds));
+}
+
+// ---------- building the slide list ----------
+function dirOf(n) { var i = n.lastIndexOf('/'); return i < 0 ? '' : n.slice(0, i); }
+function shuffle(a) {
+  for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a;
+}
+function dayDiff(t, now) {   // days between dates ignoring the year
+  var a = new Date(2000, t.getMonth(), t.getDate()), b = new Date(2000, now.getMonth(), now.getDate());
+  var d = Math.abs(a - b) / 86400000;
+  return Math.min(d, 366 - d);
+}
+function matches(it) {
+  var f = S.folders;
+  if (f.length) {
+    var d = dirOf(it[0]), ok = false;
+    for (var i = 0; i < f.length && !ok; i++) ok = d === f[i] || (f[i] !== '' && d.indexOf(f[i] + '/') === 0);
+    if (!ok) return false;
+  }
+  if (S.dateMode !== 'all') {
+    var t = parseD(it[1]);
+    if (!t) return false;
+    if (S.dateMode === 'today' && dayDiff(t, new Date()) > S.dayWindow) return false;
+    if (S.dateMode === 'range') {
+      var iso = fmtDay(t, 'iso');
+      if (S.dateFrom && iso < S.dateFrom) return false;
+      if (S.dateTo && iso > S.dateTo) return false;
+    }
+  }
+  if (S.portrait === 'skip' && it[2] === true) return false;
+  return true;
+}
+function build() {
+  var l = all.filter(matches);
+  if (!l.length && all.length) { toast('No photos match the filters, showing all'); l = all.slice(); }
+  if (S.order === 'shuffle') shuffle(l);
+  else if (S.order === 'date') l.sort(function (a, b) { return (a[1] || '') < (b[1] || '') ? -1 : 1; });
+  var out = [];
+  for (var i = 0; i < l.length; i++) {
+    if (S.portrait === 'pair' && l[i][2] === true) {
+      for (var j = i + 1; j < l.length && l[j][2] !== true; j++) ;
+      if (j < l.length) {             // move the next portrait photo up as partner
+        var p = l.splice(j, 1)[0];
+        out.push([l[i][0], p[0]]);
+        continue;
+      }
+    }
+    out.push([l[i][0]]);
+  }
+  return out;
+}
+function key(s) { return s.join('|'); }
+function rebuild(keep) {
+  var c = slides[pos] ? slides[pos][0] : null;
+  slides = build(); cache = {};
+  pos = -1;
+  if (keep && c) for (var i = 0; i < slides.length; i++) if (slides[i].indexOf(c) >= 0) { pos = i; break; }
+  if (!slides.length) return;
+  if (pos < 0) go(1, true); else { preload(); info(); }
+}
+
 // ---------- slideshow ----------
 function preload() {
-  for (var i = 1; i <= PRELOAD && list.length; i++) {
-    var n = list[wrap(pos + i)];
-    if (!cache[n]) { cache[n] = new Image(); cache[n].src = url(n); }
+  for (var i = 1; i <= PRELOAD && slides.length; i++) {
+    var s = slides[wrap(pos + i)], k = key(s);
+    if (!cache[k]) cache[k] = s.map(function (n) { var im = new Image(); im.src = url(n, s.length > 1); return im; });
   }
 }
-function go(step) {
-  if (!list.length) return;
-  var i = wrap(pos + step), n = list[i];
-  back.onload = function () {
-    status('');
-    back.className = 'ph on'; front.className = 'ph';
-    var t = front; front = back; back = t;
-    pos = i;
-    delete cache[n];
-    preload();
-    info();
-  };
-  back.onerror = function () { pos = i; status('Photo server not reachable, retrying...'); };
-  back.src = url(n);
+function go(step, first) {
+  if (!slides.length) return;
+  var i = wrap(pos + step), s = slides[i], left = s.length, failed = false;
+  var zw = back.firstChild;
+  zw.innerHTML = '';
+  s.forEach(function (n) {
+    var im = document.createElement('img');
+    im.onload = function () { if (--left === 0 && !failed) show(i, step, first); };
+    im.onerror = function () { failed = true; pos = i; status('Photo server not reachable, retrying...'); };
+    im.src = url(n, s.length > 1);
+    zw.appendChild(im);
+  });
   schedule();
+}
+function show(i, step, first) {
+  status('');
+  resetZoom();
+  var d = S.transition === 'none' || first ? 0 : S.transTime, inc = back, out = front;
+  var dir = step < 0 ? -1 : 1;
+  inc.style.transition = out.style.transition = 'none';
+  inc.style.zIndex = 2; out.style.zIndex = 1;
+  if (S.transition === 'slide' && d) {
+    inc.style.opacity = 1; inc.style.transform = 'translateX(' + (dir * 100) + '%)';
+    out.style.transform = 'translateX(0)';
+  } else {
+    inc.style.transform = out.style.transform = 'none';
+    inc.style.opacity = d ? 0 : 1;
+  }
+  void inc.offsetWidth;                           // apply start state before animating
+  var tr = S.transition === 'slide' ? 'transform ' + d + 's ease-in-out' : 'opacity ' + d + 's';
+  inc.style.transition = out.style.transition = d ? tr : 'none';
+  if (S.transition === 'slide' && d) {
+    inc.style.transform = 'translateX(0)'; out.style.transform = 'translateX(' + (-dir * 100) + '%)';
+  } else {
+    inc.style.opacity = 1;
+    if (!d) out.style.opacity = 0;
+    else setTimeout(function () { if (out !== front) out.style.opacity = 0; }, d * 1000);
+  }
+  front = inc; back = out;
+  pos = i;
+  delete cache[key(slides[i])];
+  preload();
+  info();
 }
 function schedule() {
   clearTimeout(timer);
-  if (!paused) timer = setTimeout(function () { go(1); }, INTERVAL);
+  if (!paused && !zoomed()) timer = setTimeout(function () { go(1); }, Math.max(3, S.interval) * 1000);
 }
 
 // ---------- photo list ----------
-var retry = null;
+var retry = null, idxWait = null;
 function loadList(first) {
   if (location.protocol === 'file:') return status('Open via the server, e.g. http://localhost:8080/');
-  getJSON('/api/list', function (l) {
-    if (!l.length) return fail('No photos found on server');
-    var c = list[pos];
-    list = l; cache = {};
-    pos = c ? l.indexOf(c) : -1;        // keep current photo after refresh
+  getJSON('/api/index', function (r) {
+    if (!r.items.length) return fail('No photos found on server');
+    var changed = JSON.stringify(r.items) !== JSON.stringify(all);
+    all = r.items;
     if (retry) { clearTimeout(retry); retry = null; }
-    if (first || pos < 0) { pos = -1; go(1); } else preload();
+    if (first || changed) rebuild(!first);
+    if (!setOn) {} else renderSettings();
+    clearTimeout(idxWait);                 // server still reading dates: ask again soon
+    if (!r.ready) idxWait = setTimeout(function () { loadList(false); }, 20000);
   }, function () { fail('Photo server not reachable, retrying...'); });
 }
 function fail(t) {
-  if (!list.length) status(t);
-  if (!retry) retry = setTimeout(function () { retry = null; loadList(!list.length); }, 30000);
+  if (!slides.length) status(t);
+  if (!retry) retry = setTimeout(function () { retry = null; loadList(!slides.length); }, 30000);
 }
 
-// ---------- info bar ----------
-function fmtDate(d) {   // "2026:11:07 13:42:30" -> "07.11.2026 13:42"
-  var m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2})/.exec(d || '');
-  return m ? m[3] + '.' + m[2] + '.' + m[1] + ' ' + m[4] + ':' + m[5] : (d || '');
+// ---------- info line + details ----------
+function line() {
+  var m = cur[0] || {};
+  var p = ['<b>' + (pos + 1) + ' / ' + slides.length + '</b>'];
+  if (m.date) p.push(fmtDate(m.date));
+  if (m.place) p.push('<span class="place">' + esc(m.place) + '</span>');
+  if (cur[1] && cur[1].place && cur[1].place !== m.place) p.push('<span class="place">' + esc(cur[1].place) + '</span>');
+  bar.innerHTML = p.join(' &nbsp;&middot;&nbsp; ');
+}
+function details() {
+  $('dettab').innerHTML = cur.map(function (m) {
+    var r = [['File', m.name], ['Date', fmtDate(m.date)], ['Place', m.place],
+             ['Size', m.width ? m.width + ' \u00d7 ' + m.height : null],
+             ['File size', m.bytes ? (m.bytes / 1048576).toFixed(1) + ' MB' : null],
+             ['Camera', m.camera],
+             ['GPS', m.loading ? null : m.lat != null ? m.lat.toFixed(5) + ', ' + m.lon.toFixed(5) : 'none']];
+    return '<table>' + r.filter(function (x) { return x[1]; }).map(function (x) {
+      return '<tr><td>' + x[0] + '</td><td>' + esc(x[1]) + '</td></tr>'; }).join('') + '</table>';
+  }).join('<hr>');
 }
 function info() {
-  var n = list[pos];
-  if (!n) return;
-  cur = { name: n, lat: null, loading: true };
-  bar.innerHTML = '<b>' + (pos + 1) + ' / ' + list.length + '</b> &nbsp; ' + esc(n);
-  updateMap();
-  getJSON('/api/meta/' + encodeURIComponent(n), function (m) {
-    if (list[pos] !== n) return;
-    cur = m;
-    var p = ['<b>' + (pos + 1) + ' / ' + list.length + '</b>'];
-    if (m.place) p.push('<span class="place">' + esc(m.place) + '</span>');
-    if (m.date) p.push(fmtDate(m.date));
-    p.push(esc(n));
-    if (m.width) p.push(m.width + '&times;' + m.height);
-    if (m.bytes) p.push((m.bytes / 1048576).toFixed(1) + ' MB');
-    if (m.camera) p.push(esc(m.camera));
-    bar.innerHTML = p.join(' &nbsp;&middot;&nbsp; ');
-    updateMap();
+  var s = slides[pos];
+  if (!s) return;
+  cur = s.map(function (n) { return { name: n, lat: null, loading: true }; });
+  line(); details(); updateMap();
+  s.forEach(function (n, j) {
+    getJSON('/api/meta/' + encodeURIComponent(n), function (m) {
+      if (slides[pos] !== s) return;
+      cur[j] = m;
+      line(); details(); updateMap();
+    });
   });
 }
 
+// ---------- clock ----------
+var clockEl = $('clock');
+function tick() {
+  if (S.clock === 'off') { clockEl.style.display = 'none'; return; }
+  var t = new Date(), c = clockEl.style;
+  clockEl.innerHTML = fmtTime(t, S.seconds) +
+    (S.clockDate ? '<div style="font-size:.45em">' + fmtDay(t, S.dateFmt === 'dateonly' ? 'dmy' : S.dateFmt) + '</div>' : '');
+  c.display = 'block'; c.fontSize = S.clockSize + 'px';
+  c.textAlign = S.clock.indexOf('r') > 0 ? 'right' : 'left';
+  var top = S.clock[0] === 't', right = S.clock[1] === 'r';
+  var barOn = bar.style.display !== 'none', btnOn = $('btns').style.display !== 'none';
+  c.top = top ? (btnOn ? 72 : 0) + 'px' : 'auto';
+  c.bottom = top ? 'auto' : (barOn ? S.infoSize * 2.6 : 0) + 'px';
+  c.left = right ? 'auto' : '0'; c.right = right ? '0' : 'auto';
+}
+setInterval(tick, 1000);
+
 // ---------- map ----------
-var map = null, marker = null, mapOn = store.mapOn === '1';
-var mapbox = $('mapbox'), nogps = $('nogps');
+var map = null, markers = [], mapbox = $('mapbox'), nogps = $('nogps');
+var SIZES = { s: [300, 210], m: [420, 300], l: [640, 450] };
 function updateMap() {
-  mapBtn.className = mapOn ? 'on' : '';
-  var show = mapOn && ui.className === 'show';
+  $('mapbtn').className = mapOn ? 'on' : '';
+  var show = mapOn && (uiOn || S.pinMap);
   mapbox.style.display = show ? 'block' : 'none';
   if (!show || !window.L) return;
-  var has = cur && cur.lat != null;
-  nogps.style.display = has || (cur && cur.loading) ? 'none' : 'block';
+  var pts = cur.filter(function (m) { return m.lat != null; });
+  var loading = cur.some(function (m) { return m.loading; });
+  nogps.style.display = pts.length || loading ? 'none' : 'block';
   if (!map) {
     map = L.map('map', { zoomControl: false, attributionControl: true });
-    L.tileLayer('/tiles/{z}/{x}/{y}.png', { maxZoom: 19,
-      attribution: '&copy; OpenStreetMap' }).addTo(map);
+    L.tileLayer('/tiles/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
     map.setView([48.9, 13.0], 6);
   }
   map.invalidateSize();
-  if (!has) { if (marker) { map.removeLayer(marker); marker = null; } return; }
-  var ll = [cur.lat, cur.lon];
-  if (!marker) marker = L.circleMarker(ll, { radius: 9, color: '#fff', weight: 3,
-                                             fillColor: '#e33', fillOpacity: 1 }).addTo(map);
-  else marker.setLatLng(ll);
-  map.setView(ll, map.getZoom() < 9 ? 13 : map.getZoom());
+  var key2 = pts.map(function (m) { return m.lat + ',' + m.lon; }).join(';');
+  if (key2 === updateMap.last) return;
+  updateMap.last = key2;
+  markers.forEach(function (mk) { map.removeLayer(mk); }); markers = [];
+  if (!pts.length) return;
+  pts.forEach(function (m) {
+    markers.push(L.circleMarker([m.lat, m.lon], { radius: 9, color: '#fff', weight: 3,
+                                                  fillColor: '#e33', fillOpacity: 1 }).addTo(map));
+  });
+  if (pts.length > 1) map.fitBounds(markers.map(function (mk) { return mk.getLatLng(); }),
+                                    { padding: [40, 40], maxZoom: S.mapZoom });
+  else map.setView([pts[0].lat, pts[0].lon], S.mapZoom);
 }
-mapBtn.onclick = function () { mapOn = !mapOn; store.mapOn = mapOn ? '1' : '0'; updateMap(); };
-mapbox.addEventListener('click', function (e) { e.stopPropagation(); });
-
-// resize: drag the grip at the top-left corner (map is anchored bottom-right)
-(function () {
+function mapSize(w, h) {
+  w = Math.max(200, Math.min(w, window.innerWidth - 32));
+  h = Math.max(150, Math.min(h, window.innerHeight - 160));
+  mapbox.style.width = w + 'px'; mapbox.style.height = h + 'px';
+  if (map) map.invalidateSize();
+}
+function applyMapSize() {
+  if (S.mapSize === 'custom' && store.mapW) mapSize(+store.mapW, +store.mapH);
+  else { var z = SIZES[S.mapSize] || SIZES.m; mapSize(z[0], z[1]); }
+}
+$('mapbtn').onclick = function () { mapOn = !mapOn; store.mapOn = mapOn ? '1' : '0'; refresh(); };
+$('mapclose').onclick = $('mapbtn').onclick;
+$('mapmax').onclick = function () {
+  var max = mapbox.className !== 'max';
+  mapbox.className = max ? 'max' : '';
+  this.innerHTML = max ? '&#8211;' : '&#9633;';     // maximize / back to normal size
+  setTimeout(function () { if (map) { map.invalidateSize(); updateMap.last = null; updateMap(); } }, 50);
+};
+(function () {   // resize: drag the grip at the top-left corner (map is anchored bottom-right)
   var grip = $('grip'), sx, sy, sw, sh, drag = false;
-  function size(w, h) {
-    w = Math.max(200, Math.min(w, window.innerWidth - 32));
-    h = Math.max(150, Math.min(h, window.innerHeight - 100));
-    mapbox.style.width = w + 'px'; mapbox.style.height = h + 'px';
-    if (map) map.invalidateSize();
-  }
-  if (store.mapW) size(+store.mapW, +store.mapH);
   grip.addEventListener('pointerdown', function (e) {
     drag = true; sx = e.clientX; sy = e.clientY;
     sw = mapbox.offsetWidth; sh = mapbox.offsetHeight;
     grip.setPointerCapture(e.pointerId); e.preventDefault(); e.stopPropagation();
   });
-  grip.addEventListener('pointermove', function (e) {
-    if (drag) size(sw + sx - e.clientX, sh + sy - e.clientY);
-  });
+  grip.addEventListener('pointermove', function (e) { if (drag) mapSize(sw + sx - e.clientX, sh + sy - e.clientY); });
   grip.addEventListener('pointerup', function () {
+    if (!drag) return;
     drag = false; store.mapW = mapbox.offsetWidth; store.mapH = mapbox.offsetHeight;
+    S.mapSize = 'custom'; saveS();
   });
-  grip.addEventListener('click', function (e) { e.stopPropagation(); });
 })();
 
+// ---------- visibility ----------
+function refresh() {
+  var showBar = uiOn || S.pinInfo, showBtns = uiOn || S.pinControls;
+  bar.style.display = showBar ? 'block' : 'none';
+  bar.style.fontSize = S.infoSize + 'px';
+  bar.style.lineHeight = Math.round(S.infoSize * 2.6) + 'px';
+  bar.style.background = 'rgba(0,0,0,' + S.infoBg / 100 + ')';
+  $('btns').style.display = showBtns ? 'block' : 'none';
+  $('prev').style.display = $('next').style.display = uiOn ? 'block' : 'none';
+  mapbox.style.bottom = (showBar ? Math.round(S.infoSize * 2.6) + 14 : 16) + 'px';
+  $('detbtn').className = detOn ? 'on' : '';
+  $('details').style.display = detOn && (uiOn || S.pinDetails) ? 'block' : 'none';
+  $('settings').className = 'panel' + (setOn ? ' open' : '');
+  $('setbtn').className = setOn ? 'on' : '';
+  tick();
+  updateMap();
+}
+function toggleUI() { uiOn = !uiOn; refresh(); }
+$('detbtn').onclick = function () { detOn = !detOn; store.detOn = detOn ? '1' : '0'; refresh(); };
+$('detx').onclick = $('detbtn').onclick;
+(function () {   // details window: drag by its title bar, position saved
+  var det = $('details'), h = det.querySelector('h3'), sx, sy, ox, oy, drag = false;
+  function place(x, y) {
+    x = Math.max(0, Math.min(x, window.innerWidth - det.offsetWidth));
+    y = Math.max(0, Math.min(y, window.innerHeight - 56));
+    det.style.left = x + 'px'; det.style.top = y + 'px';
+  }
+  if (store.detX) place(+store.detX, +store.detY);
+  h.addEventListener('pointerdown', function (e) {
+    if (e.target.tagName === 'BUTTON') return;
+    drag = true; sx = e.clientX; sy = e.clientY; ox = det.offsetLeft; oy = det.offsetTop;
+    h.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  h.addEventListener('pointermove', function (e) { if (drag) place(ox + e.clientX - sx, oy + e.clientY - sy); });
+  h.addEventListener('pointerup', function () {
+    drag = false; store.detX = det.offsetLeft; store.detY = det.offsetTop;
+  });
+})();
+
+// ---------- settings panel (touch widgets) ----------
+function sec(t) { return '<div class="sec">' + t + '</div>'; }
+function stepper(k, label, min, max, st, unit) {
+  return '<div class="row"><span>' + label + '</span><div class="step">' +
+    '<button data-k="' + k + '" data-d="' + (-st) + '" data-min="' + min + '" data-max="' + max + '">&minus;</button>' +
+    '<span>' + S[k] + (unit || '') + '</span>' +
+    '<button data-k="' + k + '" data-d="' + st + '" data-min="' + min + '" data-max="' + max + '">+</button></div></div>';
+}
+function seg(k, label, opts) {
+  return '<div class="row"><span>' + label + '</span><div class="seg">' + opts.map(function (o) {
+    return '<button data-k="' + k + '" data-v="' + o[0] + '"' + (String(S[k]) === String(o[0]) ? ' class="on"' : '') + '>' + o[1] + '</button>';
+  }).join('') + '</div></div>';
+}
+function sw(k, label) {
+  return '<div class="row" data-sw="' + k + '"><span>' + label + '</span><div class="sw' + (S[k] ? ' on' : '') + '"></div></div>';
+}
+function folderList() {
+  var dirs = {};
+  all.forEach(function (it) { var d = dirOf(it[0]); while (true) { dirs[d] = 1; if (!d) break; d = dirOf(d); } });
+  var l = Object.keys(dirs).sort();
+  if (l.length < 2) return '<div class="hint">No subfolders</div>';
+  return '<div class="hint">None selected = all folders. A folder includes its subfolders.</div><div id="folders">' +
+    l.map(function (d) {
+      var on = S.folders.indexOf(d) >= 0, depth = d ? d.split('/').length - 1 : 0;
+      return '<div class="row" data-folder="' + esc(d) + '"><span style="padding-left:' + depth * 20 + 'px">' +
+        (d ? esc(d.split('/').pop()) : '(top level only)') + '</span><div class="sw' + (on ? ' on' : '') + '"></div></div>';
+    }).join('') + '</div>';
+}
+function renderSettings() {
+  var b = $('sbody'), top = b.scrollTop, fo = $('folders'), ftop = fo ? fo.scrollTop : 0;
+  var h = sec('Slideshow') +
+    stepper('interval', 'Show each photo', 3, 3600, 5, ' s') +
+    seg('transition', 'Transition', [['fade', 'Fade'], ['slide', 'Slide'], ['none', 'None']]) +
+    (S.transition === 'none' ? '' : stepper('transTime', 'Transition time', 0.2, 5, 0.2, ' s')) +
+    seg('order', 'Order', [['shuffle', 'Shuffled'], ['name', 'By name'], ['date', 'By date']]) +
+    seg('portrait', 'Portrait photos', [['show', 'Show'], ['pair', 'Pair'], ['skip', 'Skip']]) +
+    sec('Photos by date') +
+    seg('dateMode', 'Date filter', [['all', 'All'], ['today', 'On this day'], ['range', 'Range']]) +
+    (S.dateMode === 'today' ? stepper('dayWindow', 'Days around today', 0, 30, 1, '') : '') +
+    (S.dateMode === 'range' ? '<div class="row"><span>From</span><input type="date" data-date="dateFrom" value="' + S.dateFrom + '"></div>' +
+      '<div class="row"><span>To</span><input type="date" data-date="dateTo" value="' + S.dateTo + '"></div>' : '') +
+    sec('Folders') + folderList() +
+    sec('Date and time') +
+    seg('dateFmt', 'Format', [['dmy', '31.12.2026'], ['iso', '2026-12-31'], ['long', 'Thu 31 Dec 2026'], ['dateonly', 'No time']]) +
+    sw('seconds', 'Show seconds') +
+    sec('Clock') +
+    seg('clock', 'Clock', [['off', 'Off'], ['tl', '&#8598;'], ['tr', '&#8599;'], ['bl', '&#8601;'], ['br', '&#8600;']]) +
+    (S.clock === 'off' ? '' : stepper('clockSize', 'Clock size', 20, 160, 8, ' px') + sw('clockDate', 'Show date under clock')) +
+    sec('Info line') +
+    stepper('infoSize', 'Text size', 12, 40, 2, ' px') +
+    stepper('infoBg', 'Background', 0, 100, 10, ' %') +
+    sec('Map') +
+    stepper('mapZoom', 'Zoom level', 5, 18, 1, '') +
+    seg('mapSize', 'Size', [['s', 'S'], ['m', 'M'], ['l', 'L']].concat(S.mapSize === 'custom' ? [['custom', 'Custom']] : [])) +
+    sec('Always visible (also when a tap hides the controls)') +
+    sw('pinInfo', 'Info line') + sw('pinControls', 'Controls') +
+    sw('pinMap', 'Map (if switched on)') + sw('pinDetails', 'Details (if switched on)') +
+    '<div class="hint">Settings are saved on this device.</div>';
+  b.innerHTML = h;
+  b.scrollTop = top;
+  if ($('folders')) $('folders').scrollTop = ftop;
+}
+var LIST_KEYS = { order: 1, portrait: 1, dateMode: 1, dayWindow: 1, dateFrom: 1, dateTo: 1, folders: 1 };
+function changed(k) {
+  saveS();
+  if (LIST_KEYS[k]) rebuild(true);
+  if (k === 'interval') schedule();
+  if (k === 'mapSize') applyMapSize();
+  if (k === 'mapZoom') { updateMap.last = null; }
+  if (k === 'dateFmt' || k === 'seconds') { line(); details(); }
+  renderSettings(); refresh();
+}
+var rebuildT = null;
+$('sbody').addEventListener('click', function (e) {
+  var t = e.target, row = t.closest('.row'), k;
+  if (t.dataset.d) {
+    k = t.dataset.k;
+    var v = Math.round((S[k] + +t.dataset.d) * 10) / 10;
+    S[k] = Math.max(+t.dataset.min, Math.min(+t.dataset.max, v));
+    // list-changing steppers: wait for the last tap before rebuilding
+    if (LIST_KEYS[k]) { saveS(); renderSettings(); clearTimeout(rebuildT); rebuildT = setTimeout(function () { changed(k); }, 800); return; }
+    return changed(k);
+  }
+  if (t.dataset.v !== undefined) {
+    k = t.dataset.k; var val = t.dataset.v;
+    S[k] = typeof DEF[k] === 'number' ? +val : val;
+    return changed(k);
+  }
+  if (row && row.dataset.sw) { k = row.dataset.sw; S[k] = !S[k]; return changed(k); }
+  if (row && row.dataset.folder !== undefined) {
+    var f = row.dataset.folder, i = S.folders.indexOf(f);
+    if (i >= 0) S.folders.splice(i, 1); else S.folders.push(f);
+    return changed('folders');
+  }
+});
+$('sbody').addEventListener('change', function (e) {
+  var k = e.target.dataset.date;
+  if (k) { S[k] = e.target.value; changed(k); }
+});
+function openSettings() { setOn = !setOn; if (setOn) renderSettings(); refresh(); }
+$('setbtn').onclick = $('setx').onclick = openSettings;
+
 // ---------- full screen ----------
+var fullBtn = $('fullbtn');
 function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
 function toggleFull() {
   var d = document, e = d.documentElement;
@@ -229,40 +607,97 @@ document.addEventListener('fullscreenchange', fullLabel);
 document.addEventListener('webkitfullscreenchange', fullLabel);
 if (!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen))
   fullBtn.style.display = 'none';
-
-// ---------- swipe (touch devices) ----------
-var swiped = 0;
-if ('ontouchstart' in window) {
-  var tx = 0, ty = 0, tt = 0, track = false;
-  document.addEventListener('touchstart', function (e) {
-    var t = e.target;
-    track = e.touches.length === 1 && t.tagName !== 'BUTTON' && !mapbox.contains(t);
-    if (track) { tx = e.touches[0].clientX; ty = e.touches[0].clientY; tt = Date.now(); }
-  }, { passive: true });
-  document.addEventListener('touchend', function (e) {
-    if (!track) return;
-    track = false;
-    var dx = e.changedTouches[0].clientX - tx, dy = e.changedTouches[0].clientY - ty;
-    if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy) && Date.now() - tt < 800) {
-      go(dx < 0 ? 1 : -1);          // swipe left = next, swipe right = previous
-      swiped = Date.now();          // suppress the tap toggle that follows
-    }
-  }, { passive: true });
-}
-
-// ---------- controls ----------
-// single tap on the photo toggles the controls; they stay until the next tap
-document.body.addEventListener('click', function (ev) {
-  if (ev.target.tagName === 'BUTTON') return;
-  if (Date.now() - swiped < 500) return;
-  // left/right edge (full height): previous/next photo, also when controls are hidden
-  var edge = window.innerWidth * EDGE;
-  if (ev.clientX < edge) { go(-1); return; }
-  if (ev.clientX > window.innerWidth - edge) { go(1); return; }
-  ui.className = ui.className === 'show' ? '' : 'show';
-  updateMap();
-});
 fullBtn.onclick = toggleFull;
+
+// ---------- zoom (pinch, double tap, mouse wheel) ----------
+var Z = { s: 1, x: 0, y: 0 };
+function zoomed() { return Z.s > 1.01; }
+function applyZoom() {
+  var vw = window.innerWidth, vh = window.innerHeight;
+  Z.s = Math.max(1, Math.min(6, Z.s));
+  Z.x = Math.min(0, Math.max(vw - vw * Z.s, Z.x));      // keep the photo on screen
+  Z.y = Math.min(0, Math.max(vh - vh * Z.s, Z.y));
+  if (!zoomed()) Z = { s: 1, x: 0, y: 0 };
+  front.firstChild.style.transform = 'translate(' + Z.x + 'px,' + Z.y + 'px) scale(' + Z.s + ')';
+}
+function zoomAt(mx, my, s) {       // new scale s, keep point (mx, my) in place
+  var was = zoomed();
+  Z.x = mx - (mx - Z.x) * s / Z.s; Z.y = my - (my - Z.y) * s / Z.s; Z.s = s;
+  applyZoom();
+  if (was !== zoomed()) schedule();   // slideshow pauses while zoomed
+}
+function resetZoom() { Z = { s: 1, x: 0, y: 0 }; back.firstChild.style.transform = ''; applyZoom(); }
+document.addEventListener('wheel', function (e) {
+  if (inUI(e.target)) return;
+  zoomAt(e.clientX, e.clientY, Z.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2));
+}, { passive: true });
+
+// ---------- touch: tap, swipe, pinch, pan ----------
+function inUI(t) {
+  return t.closest && t.closest('#btns, #bar, #mapbox, .panel');
+}
+function tapAt(x) {   // left/right edge (full height): prev/next, also when controls are hidden
+  var edge = window.innerWidth * EDGE;
+  if (!zoomed() && x < edge) go(-1);
+  else if (!zoomed() && x > window.innerWidth - edge) go(1);
+  else toggleUI();
+}
+var T = null, lastTap = 0, lastTapX = 0;
+function dist(a, b) { return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); }
+document.addEventListener('touchstart', function (e) {
+  if (inUI(e.target)) { T = null; return; }
+  e.preventDefault();
+  var t = e.touches;
+  if (t.length === 1) T = { mode: 'one', x: t[0].clientX, y: t[0].clientY, zx: Z.x, zy: Z.y, t: Date.now(), moved: false };
+  else if (t.length === 2) T = { mode: 'pinch', d: dist(t[0], t[1]), s: Z.s,
+                                 mx: (t[0].clientX + t[1].clientX) / 2, my: (t[0].clientY + t[1].clientY) / 2,
+                                 zx: Z.x, zy: Z.y };
+}, { passive: false });
+document.addEventListener('touchmove', function (e) {
+  if (!T) return;
+  e.preventDefault();
+  var t = e.touches;
+  if (T.mode === 'pinch' && t.length === 2) {
+    var mx = (t[0].clientX + t[1].clientX) / 2, my = (t[0].clientY + t[1].clientY) / 2;
+    var s = Math.max(1, Math.min(6, T.s * dist(t[0], t[1]) / T.d)), was = zoomed();
+    Z.s = s;                                        // pinch point follows the fingers
+    Z.x = mx - (T.mx - T.zx) * s / T.s; Z.y = my - (T.my - T.zy) * s / T.s;
+    applyZoom();
+    if (was !== zoomed()) schedule();
+  } else if (T.mode === 'one' && t.length === 1) {
+    var dx = t[0].clientX - T.x, dy = t[0].clientY - T.y;
+    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) T.moved = true;
+    if (zoomed()) { Z.x = T.zx + dx; Z.y = T.zy + dy; applyZoom(); }
+  }
+}, { passive: false });
+document.addEventListener('touchend', function (e) {
+  if (!T) return;
+  e.preventDefault();                   // no synthetic click
+  if (T.mode === 'pinch') { if (!e.touches.length) T = null; return; }
+  var c = e.changedTouches[0], dx = c.clientX - T.x, dy = c.clientY - T.y, now = Date.now();
+  if (!T.moved && now - T.t < 500) {
+    if (now - lastTap < 350 && Math.abs(c.clientX - lastTapX) < 60) {   // double tap: zoom in/out
+      lastTap = 0;
+      toggleUI();                       // undo the first tap's toggle
+      zoomAt(c.clientX, c.clientY, zoomed() ? 1 : 2.5);
+    } else { lastTap = now; lastTapX = c.clientX; tapAt(c.clientX); }
+  } else if (!zoomed() && Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy) && now - T.t < 800) {
+    go(dx < 0 ? 1 : -1);                // swipe left = next, right = previous
+  }
+  T = null;
+}, { passive: false });
+
+// mouse
+document.body.addEventListener('click', function (ev) {
+  if (ev.target.tagName === 'BUTTON' || inUI(ev.target)) return;
+  tapAt(ev.clientX);
+});
+document.body.addEventListener('dblclick', function (ev) {
+  if (inUI(ev.target)) return;
+  zoomAt(ev.clientX, ev.clientY, zoomed() ? 1 : 2.5);
+});
+
+var pauseBtn = $('pause');
 pauseBtn.onclick = function () {
   paused = !paused;
   pauseBtn.textContent = paused ? 'Play' : 'Pause';
@@ -270,13 +705,18 @@ pauseBtn.onclick = function () {
   schedule();
 };
 document.addEventListener('keydown', function (e) {
+  if (e.target.tagName === 'INPUT') return;
   if (e.key === 'ArrowRight') go(1);
   else if (e.key === 'ArrowLeft') go(-1);
   else if (e.key === ' ') pauseBtn.onclick();
-  else if (e.key === 'm') mapBtn.onclick();
+  else if (e.key === 'm') $('mapbtn').onclick();
   else if (e.key === 'f') toggleFull();
-  else if (e.key === 'i') { ui.className = ui.className === 'show' ? '' : 'show'; updateMap(); }
+  else if (e.key === 'i') toggleUI();
+  else if (e.key === 'd') $('detbtn').onclick();
+  else if (e.key === 's') openSettings();
+  else if (e.key === 'Escape') { resetZoom(); schedule(); }
 });
+window.addEventListener('resize', function () { applyZoom(); if (map) map.invalidateSize(); });
 
 // hide mouse cursor after 3 s without movement
 var idleTimer = null;
@@ -288,6 +728,8 @@ function wake() {
 document.addEventListener('mousemove', wake);
 wake();
 
+applyMapSize();
+refresh();
 loadList(true);
 setInterval(function () { loadList(false); }, RELIST);
 </script>

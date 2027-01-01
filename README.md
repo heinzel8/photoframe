@@ -26,13 +26,31 @@ Open `http://<host>:8080/`.
 
 Place names: summit within 0.4 km, else the village/town/city you are in, else "close to <nearest town>".
 
-## Controls
+## Controls (touch first)
 
-- Tap: show/hide controls (prev/next, full screen, map, pause, photo info)
+- Tap: show/hide controls (buttons at the top, info line at the bottom)
 - Tap left/right edge (15 % of width, full height): previous/next photo
-- Swipe left/right (touch): next/previous photo
-- Map: resize with the handle at its top-left corner
-- Keys: left/right, space (pause), `i` (info), `m` (map), `f` (full screen)
+- Swipe left/right: next/previous photo
+- Pinch or double tap: zoom (also in full screen); drag to pan. Slideshow pauses while zoomed
+- Info line: one line with counter, date/time, place
+- Details: movable window (drag its title bar) with file, size, camera, GPS
+- Map: maximize/restore and close buttons; resize with the handle at its top-left corner
+- Mouse/keys: wheel and double click zoom, left/right, space (pause), `i` (controls), `m` (map),
+  `d` (details), `s` (settings), `f` (full screen), Esc (reset zoom)
+
+## Settings
+
+Saved per device (browser localStorage):
+
+- Slideshow: time per photo, transition (fade, slide, none) and its time, order (shuffled, by name, by date)
+- Portrait photos: show, pair two side by side, or skip
+- Filters: folders (with subfolders), date (all, on this day +/- N days, range)
+- Date format and seconds; clock overlay (corner, size, date)
+- Info line text size and background; map zoom level and size (S/M/L or custom by dragging)
+- Always visible when controls are hidden: info line, controls, map, details
+
+The server builds a photo index (date taken, portrait) in the background and caches it in
+`cache/index-v1.json`. Date filters and portrait handling use it once it is ready.
 
 Map data: (c) OpenStreetMap contributors.
 

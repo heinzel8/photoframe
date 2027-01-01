@@ -206,6 +206,84 @@ def meta(name):
     return info
 
 
+_index = {}                      # name -> [mtime, date, portrait]
+_index_lock = threading.Lock()
+_index_busy = [False]
+
+
+def _index_path():
+    return os.path.join(CACHE, "index-v1.json")
+
+
+def _scan(names):
+    """Read date taken and orientation of new or changed photos (slow part, runs in a thread)."""
+    changed = 0
+    for n in names:
+        try:
+            mt = os.path.getmtime(os.path.join(PHOTOS, n))
+        except OSError:
+            continue
+        hit = _index.get(n)
+        if hit and hit[0] == mt:
+            continue
+        date, portrait = None, None
+        try:
+            with Image.open(os.path.join(PHOTOS, n)) as im:
+                w, h = im.size
+                ex = im.getexif()
+                if ex.get(274) in (5, 6, 7, 8):          # EXIF orientation: rotated 90 deg
+                    w, h = h, w
+                portrait = h > w
+                d = ex.get_ifd(0x8769).get(36867) or ex.get(306)
+                date = str(d).strip() if d else None
+        except Exception:
+            pass
+        if not date:
+            date = time.strftime("%Y:%m:%d %H:%M:%S", time.localtime(mt))
+        with _index_lock:
+            _index[n] = [mt, date, portrait]
+        changed += 1
+        if changed % 200 == 0:
+            _save_index()
+    if changed:
+        _save_index()
+
+
+def _save_index():
+    with _index_lock:
+        data = json.dumps(_index)
+    tmp = _index_path() + ".tmp"
+    with open(tmp, "w") as f:
+        f.write(data)
+    os.replace(tmp, _index_path())
+
+
+def _load_index():
+    try:
+        with open(_index_path()) as f:
+            _index.update(json.load(f))
+    except Exception:
+        pass
+
+
+def photo_index():
+    """All photos as [name, date, portrait]; date/portrait are null until scanned."""
+    names = list_photos()
+    todo = [n for n in names if n not in _index or
+            _index[n][0] != os.path.getmtime(os.path.join(PHOTOS, n))]
+    if todo and not _index_busy[0]:
+        _index_busy[0] = True
+        def run():
+            try:
+                _scan(todo)
+            finally:
+                _index_busy[0] = False
+        threading.Thread(target=run, daemon=True).start()
+    with _index_lock:
+        items = [[n] + (_index[n][1:] if n in _index else [None, None]) for n in names]
+    return {"ready": not todo, "items": items}
+
+
 class Handler(BaseHTTPRequestHandler):
     def send(self, code, body, ctype, cache=False):
         self.send_response(code)
@@ -226,6 +304,8 @@ class Handler(BaseHTTPRequestHandler):
             if q.get("shuffle", ["1"])[0] == "1":
                 random.shuffle(files)
             return self.send(200, json.dumps(files).encode(), "application/json")
+        if u.path == "/api/index":
+            return self.send(200, json.dumps(photo_index()).encode(), "application/json")
         if u.path.startswith("/api/meta/"):
             name = unquote(u.path[10:])
             if name not in list_photos():
@@ -263,5 +343,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))  # clean stop as PID 1 in Docker
     os.makedirs(CACHE, exist_ok=True)
+    _load_index()
+    threading.Thread(target=photo_index, daemon=True).start()
     print(f"Photos: {PHOTOS}\nCache:  {CACHE}\nServing on http://0.0.0.0:{PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

@@ -19,6 +19,17 @@ Open `http://<host>:8080/`.
 | `PHOTOFRAME_CACHE` | `$PHOTOFRAME_DATA/cache` | Resized JPEGs (must be writable) |
 | `PHOTOFRAME_PORT` | `8080` | HTTP port |
 | `PHOTOFRAME_RECURSIVE` | `1` | Include subfolders (`0` = top level only) |
+| `PHOTOFRAME_GEO` | `1` | Place names (OSM Nominatim) and map tiles (OSM), proxied and cached in `cache/` |
+| `PHOTOFRAME_LANG` | `de` | Language for place names |
+| `PHOTOFRAME_HOME_COUNTRY` | `de` | Country code not shown in place names |
+
+## Controls
+
+- 1st tap: full screen
+- Next taps: show/hide controls (prev/next, pause, map, photo info)
+- Keys: left/right, space (pause), `i` (info), `m` (map)
+
+Map data: (c) OpenStreetMap contributors.
 
 ## Docker
 

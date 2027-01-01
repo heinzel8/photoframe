@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Minimal photo frame server: serves a slideshow page and resized images."""
-import json, os, random, signal, sys, threading
+import json, os, random, signal, sys, threading, time, urllib.request
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
 from PIL import Image, ImageOps
@@ -12,6 +12,11 @@ CACHE = os.environ.get("PHOTOFRAME_CACHE", os.path.join(DATA, "cache"))
 PORT = int(os.environ.get("PHOTOFRAME_PORT", os.environ.get("PORT", "8080")))
 RECURSIVE = os.environ.get("PHOTOFRAME_RECURSIVE", "1") == "1"
 EXTS = (".jpg", ".jpeg", ".png", ".webp")
+GEO = os.environ.get("PHOTOFRAME_GEO", "1") == "1"          # place names + map tiles
+LANG = os.environ.get("PHOTOFRAME_LANG", "de")
+HOME_CC = os.environ.get("PHOTOFRAME_HOME_COUNTRY", "de")   # country code hidden in place names
+UA = "photoframe/1.0 (+https://github.com/heinzel8/photoframe)"
+STATIC = {"leaflet.js": "application/javascript", "leaflet.css": "text/css"}
 lock = threading.Lock()
 
 
@@ -43,6 +48,76 @@ def resized(name, w, h):
 
 
 _meta = {}
+_places = None
+_geo_lock = threading.Lock()
+_last_geo = [0.0]
+
+
+def _fetch(url):
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        return r.read()
+
+
+def gps(ex):
+    """(lat, lon) from EXIF GPS IFD, or None."""
+    g = ex.get_ifd(0x8825)
+    try:
+        dms = lambda v: float(v[0]) + float(v[1]) / 60 + float(v[2]) / 3600
+        lat, lon = dms(g[2]), dms(g[4])
+        if g.get(1) == "S": lat = -lat
+        if g.get(3) == "W": lon = -lon
+        if lat == 0 and lon == 0:
+            return None
+        return round(lat, 6), round(lon, 6)
+    except Exception:
+        return None
+
+
+def place(lat, lon):
+    """Place name via OSM Nominatim, cached on disk (~100 m grid)."""
+    global _places
+    key = f"{lat:.3f},{lon:.3f}"
+    path = os.path.join(CACHE, "places.json")
+    with _geo_lock:
+        if _places is None:
+            try:
+                with open(path) as f: _places = json.load(f)
+            except Exception:
+                _places = {}
+        if key in _places:
+            return _places[key]
+        wait = 1.1 - (time.time() - _last_geo[0])   # Nominatim: max 1 req/s
+        if wait > 0: time.sleep(wait)
+        _last_geo[0] = time.time()
+        try:
+            url = (f"https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14"
+                   f"&lat={lat}&lon={lon}&accept-language={LANG}")
+            a = json.loads(_fetch(url)).get("address", {})
+        except Exception:
+            return None                              # don't cache failures
+        local = next((a[k] for k in ("village", "town", "city", "municipality",
+                                      "hamlet", "suburb") if k in a), None)
+        region = next((a[k] for k in ("county", "state") if k in a), None)
+        cc = a.get("country_code")
+        country = a.get("country") if cc and cc != HOME_CC else None
+        name = ", ".join(x for x in (local, region, country) if x)
+        _places[key] = name or None
+        tmp = path + ".tmp"
+        with open(tmp, "w") as f: json.dump(_places, f, ensure_ascii=False, indent=0)
+        os.replace(tmp, path)
+        return _places[key]
+
+
+def tile(z, x, y):
+    """OSM tile, proxied and cached on disk."""
+    out = os.path.join(CACHE, "tiles", str(z), str(x), f"{y}.png")
+    if not os.path.exists(out):
+        data = _fetch(f"https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out + ".tmp", "wb") as f: f.write(data)
+        os.replace(out + ".tmp", out)
+    return out
 
 
 def meta(name):
@@ -50,10 +125,10 @@ def meta(name):
     src = os.path.join(PHOTOS, name)
     st = os.stat(src)
     hit = _meta.get(name)
-    if hit and hit[0] == st.st_mtime:
+    if hit and hit[0] == st.st_mtime and (hit[1]["place"] or hit[1]["lat"] is None or not GEO):
         return hit[1]
     info = {"name": name, "bytes": st.st_size, "date": None, "camera": None,
-            "width": None, "height": None}
+            "width": None, "height": None, "lat": None, "lon": None, "place": None}
     try:
         with Image.open(src) as im:
             info["width"], info["height"] = ImageOps.exif_transpose(im).size
@@ -64,8 +139,13 @@ def meta(name):
                 info["date"] = str(d).strip()
             cam = " ".join(str(ex.get(t, "")).strip() for t in (271, 272)).strip()
             info["camera"] = cam or None
+            pos = gps(ex)
+            if pos:
+                info["lat"], info["lon"] = pos
     except Exception:
         pass
+    if GEO and info["lat"] is not None:
+        info["place"] = place(info["lat"], info["lon"])
     if not info["date"]:
         import time
         info["date"] = time.strftime("%Y:%m:%d %H:%M:%S", time.localtime(st.st_mtime))
@@ -98,6 +178,21 @@ class Handler(BaseHTTPRequestHandler):
             if name not in list_photos():
                 return self.send(404, b"not found", "text/plain")
             return self.send(200, json.dumps(meta(name)).encode(), "application/json")
+        if u.path.startswith("/static/"):
+            f = u.path[8:]
+            if f not in STATIC:
+                return self.send(404, b"not found", "text/plain")
+            with open(os.path.join(BASE, "static", f), "rb") as fh:
+                return self.send(200, fh.read(), STATIC[f], cache=True)
+        if u.path.startswith("/tiles/"):
+            parts = u.path[7:].removesuffix(".png").split("/")
+            try:
+                z, x, y = (int(v) for v in parts)
+                assert GEO and 0 <= z <= 19 and 0 <= x < 2 ** z and 0 <= y < 2 ** z
+                with open(tile(z, x, y), "rb") as fh:
+                    return self.send(200, fh.read(), "image/png", cache=True)
+            except Exception:
+                return self.send(404, b"no tile", "text/plain")
         if u.path.startswith("/img/"):
             name = unquote(u.path[5:])
             if name not in list_photos():
